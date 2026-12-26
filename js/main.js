@@ -1,162 +1,95 @@
-/* ============================================================
-   Uygar Yılanlı — Kişisel Site
-   Mobil menü, projeler carousel'i, lightbox, reveal animasyonları
-   ============================================================ */
-
-/* ---------- Ekran okuyucu etiketleri ---------- */
-const labels = {
-  project: (n, total) => `Project ${n} of ${total}`,
-  zoom: (alt) => `Enlarge: ${alt}`
-};
-
-/* ---------- Mobil menü ---------- */
-const burger = document.getElementById("navBurger");
-const navLinks = document.getElementById("navLinks");
-
-burger.addEventListener("click", () => {
-  const isOpen = navLinks.classList.toggle("open");
-  burger.classList.toggle("open", isOpen);
-  burger.setAttribute("aria-expanded", String(isOpen));
-});
-
-navLinks.addEventListener("click", (e) => {
-  if (e.target.closest("a")) {
-    navLinks.classList.remove("open");
-    burger.classList.remove("open");
-    burger.setAttribute("aria-expanded", "false");
-  }
-});
-
-/* ---------- Reveal animasyonları ---------- */
-const observer = new IntersectionObserver(
-  (entries) => {
-    entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add("visible");
-        observer.unobserve(entry.target);
-      }
-    });
-  },
-  { threshold: 0.12 }
-);
-
-document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
-
-/* ---------- Projeler carousel ---------- */
-const projTrack = document.getElementById("projTrack");
-const projSlides = Array.from(projTrack.children);
-const projDots = document.getElementById("projDots");
-
-projSlides.forEach((_, i) => {
-  const dot = document.createElement("button");
-  dot.type = "button";
-  dot.className = "proj-nav__dot";
-  dot.setAttribute("aria-label", labels.project(i + 1, projSlides.length));
-  dot.addEventListener("click", () => goToProject(i));
-  projDots.appendChild(dot);
-});
-
-function currentProject() {
-  const step = projSlides[1].offsetLeft - projSlides[0].offsetLeft;
-  return Math.round(projTrack.scrollLeft / step);
-}
-
-function goToProject(i) {
-  const n = projSlides.length;
-  const index = (i + n) % n;
-  projTrack.scrollTo({ left: projSlides[index].offsetLeft - projSlides[0].offsetLeft });
-}
-
-function updateProjectDots() {
-  const active = currentProject();
-  projDots.querySelectorAll(".proj-nav__dot").forEach((dot, i) => {
-    dot.classList.toggle("active", i === active);
-    dot.setAttribute("aria-current", i === active ? "true" : "false");
-  });
-}
-
-document.getElementById("projPrev").addEventListener("click", () => goToProject(currentProject() - 1));
-document.getElementById("projNext").addEventListener("click", () => goToProject(currentProject() + 1));
-projTrack.addEventListener("scroll", updateProjectDots, { passive: true });
-updateProjectDots();
-
-// Klavye: carousel odaktayken ← → ile projeler arasında geçiş
-projTrack.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowRight") { e.preventDefault(); goToProject(currentProject() + 1); }
-  if (e.key === "ArrowLeft") { e.preventDefault(); goToProject(currentProject() - 1); }
-});
-
-/* ---------- Ekran görüntüsü büyütme (lightbox) ---------- */
-const lightbox = document.getElementById("lightbox");
-const lbImg = document.getElementById("lbImg");
-const lbCaption = document.getElementById("lbCaption");
-let lbGroup = [];
-let lbIndex = 0;
-let lbReturnFocus = null;
-
-function showLightboxImage(i) {
-  lbIndex = (i + lbGroup.length) % lbGroup.length;
-  const img = lbGroup[lbIndex];
-  lbImg.src = img.currentSrc || img.src;
-  lbImg.alt = img.alt;
-  lbCaption.textContent = `${img.alt} · ${lbIndex + 1} / ${lbGroup.length}`;
-}
-
-function openLightbox(img) {
-  lbGroup = Array.from(img.closest(".snakely-shots").querySelectorAll("img"));
-  lbReturnFocus = img;
-  showLightboxImage(lbGroup.indexOf(img));
-  lightbox.hidden = false;
-  document.body.classList.add("no-scroll");
-  requestAnimationFrame(() => lightbox.classList.add("open"));
-  document.getElementById("lbClose").focus();
-}
-
-function closeLightbox() {
-  lightbox.classList.remove("open");
-  document.body.classList.remove("no-scroll");
-  setTimeout(() => { lightbox.hidden = true; }, 250);
-  if (lbReturnFocus) lbReturnFocus.focus();
-}
-
-document.querySelectorAll(".snakely-shots img").forEach((img) => {
-  img.tabIndex = 0;
-  img.setAttribute("role", "button");
-  img.setAttribute("aria-label", labels.zoom(img.alt));
-  img.addEventListener("click", () => openLightbox(img));
-  img.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLightbox(img); }
-  });
-});
-
-document.getElementById("lbClose").addEventListener("click", closeLightbox);
-document.getElementById("lbPrev").addEventListener("click", () => showLightboxImage(lbIndex - 1));
-document.getElementById("lbNext").addEventListener("click", () => showLightboxImage(lbIndex + 1));
-lightbox.addEventListener("click", (e) => { if (e.target === lightbox) closeLightbox(); });
-
-document.addEventListener("keydown", (e) => {
-  if (lightbox.hidden) return;
-  if (e.key === "Escape") closeLightbox();
-  if (e.key === "ArrowRight") showLightboxImage(lbIndex + 1);
-  if (e.key === "ArrowLeft") showLightboxImage(lbIndex - 1);
-  if (e.key === "Tab") {
-    // Odak lightbox içinde kalsın
-    const items = Array.from(lightbox.querySelectorAll("button"));
-    const idx = items.indexOf(document.activeElement);
-    e.preventDefault();
-    items[(idx + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
-  }
-});
-
-// Mobilde parmakla kaydırarak görsel değiştirme
-let lbTouchX = null;
-lightbox.addEventListener("touchstart", (e) => { lbTouchX = e.touches[0].clientX; }, { passive: true });
-lightbox.addEventListener("touchend", (e) => {
-  if (lbTouchX === null) return;
-  const dx = e.changedTouches[0].clientX - lbTouchX;
-  if (Math.abs(dx) > 50) showLightboxImage(lbIndex + (dx < 0 ? 1 : -1));
-  lbTouchX = null;
-});
-
-/* ---------- Yıl ---------- */
+/* Uygar Yılanlı portfolyo: yolda ilerleyen Snaky + büyük görsel penceresi */
 document.getElementById("year").textContent = new Date().getFullYear();
+
+/* ---------- Snaky'nin yolu: duraklardan geçen kıvrım, kaydırdıkça uzar ---------- */
+const trail = document.getElementById("trail");
+const svg = document.getElementById("trailSvg");
+const head = document.getElementById("trailHead");
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let guide = null, total = 0, table = [], shown = -1;
+
+function drawTrail() {
+  const box = trail.getBoundingClientRect();
+  const pts = [...trail.querySelectorAll(".step__node")].map((n) => {
+    const r = n.getBoundingClientRect();
+    return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
+  });
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], k = (y1 - y0) * 0.55;
+    d += `C${x0} ${y0 + k} ${x1} ${y1 - k} ${x1} ${y1}`;
+  }
+  const w = innerWidth < 700 ? 20 : 34;
+  svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+  svg.innerHTML =
+    `<defs><mask id="grow" maskUnits="userSpaceOnUse" x="-80" y="-80" width="${box.width + 160}" height="${box.height + 160}">
+       <path class="m" d="${d}" stroke="#fff" stroke-width="${w + 14}" stroke-linecap="round" fill="none"/></mask></defs>
+     <path d="${d}" fill="none" stroke="#dccb9d" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 19"/>
+     <g mask="url(#grow)" fill="none" stroke-linecap="round">
+       <path d="${d}" stroke="#14532b" stroke-width="${w + 8}"/>
+       <path d="${d}" stroke="#4cc552" stroke-width="${w}"/>
+       <path d="${d}" stroke="#2f9c40" stroke-width="${w * 0.42}" stroke-dasharray="1 ${w * 1.35}"/>
+     </g>`;
+  guide = svg.querySelector(".m");
+  total = guide.getTotalLength();
+  guide.style.strokeDasharray = `${total} ${total + 200}`;
+  table = Array.from({ length: 121 }, (_, i) => { const l = (total * i) / 120; return [l, guide.getPointAtLength(l).y]; });
+  shown = -1;
+  crawl();
+}
+
+function crawl() {
+  if (!guide) return;
+  const want = innerHeight * 0.62 - trail.getBoundingClientRect().top;
+  let len = total;
+  if (!still.matches) {
+    const hit = table.find(([, y]) => y >= want);
+    len = hit ? hit[0] : total;
+    if (hit && hit[0] > 0) { // iki örnek arasını doldur: akıcı ilerlesin
+      const i = table.indexOf(hit), [l0, y0] = table[i - 1];
+      len = l0 + (hit[0] - l0) * Math.max(0, Math.min(1, (want - y0) / (hit[1] - y0 || 1)));
+    }
+  }
+  if (Math.abs(len - shown) < 0.5) return;
+  shown = len;
+  guide.style.strokeDashoffset = total - len;
+  const p = guide.getPointAtLength(len), q = guide.getPointAtLength(Math.max(0, len - 8));
+  const tilt = Math.max(-16, Math.min(16, (q.x - p.x) * 2.4));
+  head.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${tilt}deg)`;
+}
+
+let queued = false;
+addEventListener("scroll", () => {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; crawl(); });
+}, { passive: true });
+new ResizeObserver(drawTrail).observe(trail);
+still.addEventListener("change", drawTrail);
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(drawTrail);
+
+/* ---------- Ekran görüntüsünü büyüt ---------- */
+const viewer = document.getElementById("viewer");
+const big = document.getElementById("viewerImg");
+let group = [], at = 0;
+function show(i) {
+  at = (i + group.length) % group.length;
+  big.src = group[at].src;
+  big.alt = group[at].alt;
+}
+document.querySelectorAll(".shot").forEach((b) => {
+  b.setAttribute("aria-label", `Enlarge. ${b.firstElementChild.alt}`);
+  b.addEventListener("click", () => {
+    group = [...b.parentElement.querySelectorAll("img")];
+    show(group.indexOf(b.firstElementChild));
+    viewer.showModal();
+  });
+});
+document.getElementById("vPrev").addEventListener("click", () => show(at - 1));
+document.getElementById("vNext").addEventListener("click", () => show(at + 1));
+document.getElementById("vClose").addEventListener("click", () => viewer.close());
+viewer.addEventListener("click", (e) => { if (e.target === viewer) viewer.close(); });
+viewer.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") show(at + 1);
+  if (e.key === "ArrowLeft") show(at - 1);
+});
