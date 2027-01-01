@@ -1,0 +1,470 @@
+import { N, MID, LAYOUT, LETTERS, BLANK, points, evaluate } from './engine.js';
+
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const SERVER = LOCAL ? location.origin : 'https://oyun-masasi.oyun-masasi.workers.dev';
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const COLORS = ['red', 'blue', 'green', 'orange'];
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('oyun:' + k)); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem('oyun:' + k) : localStorage.setItem('oyun:' + k, JSON.stringify(v)); } catch {} },
+};
+
+// Başka bir site bu sayfayı çerçeve içine alamasın (GitHub Pages başlık koymaya izin vermiyor)
+if (window.top !== window.self) { document.body.replaceChildren(); throw new Error('çerçeve'); }
+
+const GAMES = [
+  { id: 'kelime', name: 'Kelime Oyunu', info: '2-4 kişi', ic: 'K', color: 'blue', rules: [
+    'Herkese 7 harf dağıtılır. Sırası gelen, tahtaya yatay ya da dikey tek bir kelime koyar.',
+    'İlk kelime ortadaki yıldızdan geçer. Sonrakiler tahtadaki harflere değmelidir.',
+    'H2 ve H3 harfin, K2 ve K3 kelimenin puanını 2 ya da 3 katına çıkarır. Çarpan kalıcıdır: o kareyi kullanan her yeni kelime de kazanır.',
+    '7 harfin hepsini birden koyan 50 puan daha alır.',
+    "Kelimeler TDK'ya sorulur. Özel isimler sayılmaz. TDK'da olmayan kelimeyi istersen masa oylar.",
+    '★ jokerdir, istediğin harf olur ve o harfin puanını alır.',
+    'Kelime koymak yerine harf değiştirebilir ya da pas geçebilirsin.',
+    'Her oyuncunun süresi vardır. Süre dolarsa o tur pas geçilir.',
+    'Torba boşken harflerini ilk bitiren, rakiplerin elindeki puanları da alır. Oyun biter, en yüksek puan kazanır.',
+  ] },
+  { id: 'kizma', name: 'Kızma Birader', info: 'Yakında', ic: '4', color: 'green' },
+  { id: 'emlak', name: 'Emlak oyunu', info: 'Yakında', ic: '₺', color: 'orange' },
+];
+const GAME = GAMES[0]; // ikinci oyun eklenince masa hangi oyunda olduğunu sunucudan alacak
+
+let S = null, seat = store.get('seat'), invite = null, ws = null, tries = 0, timer;
+let order = [], placed = [], sel = null, swapping = null, sentAt = 0, seenLog = null;
+
+/* ---------- ekranlar ---------- */
+function show(id) {
+  for (const s of ['lock', 'home', 'games', 'form', 'lobby', 'game']) $(s).hidden = s !== id;
+  document.body.classList.toggle('playing', id === 'game');
+  if (id === 'game') keepAwake();
+}
+let toastT;
+function toast(msg) {
+  $('toast').textContent = msg; $('toast').classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 2800);
+}
+const myTurn = () => !!S && S.phase === 'play' && S.turn === S.me && !S.pending && !sentAt;
+const notNow = () => toast(S.pending ? 'Önce oylama bitsin.' : sentAt ? 'Kelime soruluyor…' : 'Sıra ' + who(S.turn) + ' oyuncusunda.');
+const buzz = (n) => { try { navigator.vibrate?.(n); } catch {} };
+function modal(...kids) { $('card').replaceChildren(...kids); $('modal').hidden = false; }
+const closeModal = () => { $('modal').hidden = true; delete $('modal').dataset.k; };
+function button(text, cls, fn) { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
+
+async function api(path, body) {
+  const ses = store.get('ses');
+  let r, d = {};
+  try {
+    r = await fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(ses ? { Authorization: 'Bearer ' + ses } : {}) }, body: JSON.stringify(body) });
+    d = await r.json();
+  } catch { if (!r) return { status: 0, msg: 'Sunucuya ulaşılamadı. İnternetini kontrol et.' }; }
+  return { ...d, status: r.status };
+}
+const clearUrl = () => history.replaceState(null, '', location.pathname);
+
+/* ---------- giriş ---------- */
+function lock(msg = '') { store.set('ses', null); $('login-err').textContent = msg; $('login-ok').disabled = false; $('pw').value = ''; show('lock'); }
+function home() {
+  if (!store.get('ses')) return lock();
+  $('resume').hidden = !seat;
+  show('home');
+}
+$('login').onsubmit = async (e) => {
+  e.preventDefault();
+  $('login-ok').disabled = true; $('login-err').textContent = '';
+  const d = await api('/api/login', { password: $('pw').value });
+  $('pw').value = ''; $('login-ok').disabled = false;
+  if (d.status !== 200) { $('login-err').textContent = d.msg || 'Giriş yapılamadı.'; return; }
+  store.set('ses', d.token);
+  home();
+};
+const logout = async (op) => {
+  const d = await api('/api/session', { op });
+  if (d.status === 0) return toast(d.msg); // sunucuda kapanmadıysa çıkılmış gibi gösterme
+  lock('Çıkış yapıldı.');
+};
+const leaveDevice = async () => { await logout('logout'); if (!store.get('ses')) { seat = null; store.set('seat', null); } };
+$('out').onclick = () => (seat ? modal(el('h2', '', 'Çıkış yapılsın mı?'), el('p', '', 'Bu cihazdan açık masana da geri dönemezsin.'), button('Çıkış yap', 'btn red', () => { closeModal(); leaveDevice(); }), button('Vazgeç', 'link', closeModal)) : leaveDevice());
+$('out-all').onclick = () => modal(el('h2', '', 'Her cihazdan çıkılsın mı?'), el('p', '', 'Girişi açık kalan tüm telefon ve bilgisayarlarda şifre yeniden sorulur.'),
+  button('Hepsinden çık', 'btn red', () => { closeModal(); logout('logoutAll'); }), button('Vazgeç', 'link', closeModal));
+
+const ruleList = () => { const u = el('ul'); u.append(...GAME.rules.map((r) => el('li', '', r))); return u; };
+$('game-list').append(...GAMES.map((g) => {
+  const b = el(g.rules ? 'button' : 'div', 'row ' + g.color + (g.rules ? '' : ' soon')), t = el('span', '', g.name);
+  t.append(el('small', '', g.info)); b.append(el('span', 'ic', g.ic), t);
+  if (g.rules) { b.type = 'button'; b.onclick = form; }
+  return b;
+}));
+$('rules').append(el('h3', '', 'Nasıl oynanır?'), ruleList());
+for (const b of document.querySelectorAll('[data-rules]')) b.onclick = () => { const d = el('div', 'rules'); d.append(ruleList()); modal(el('h2', '', 'Kurallar'), d, button('Tamam', 'btn green', () => { closeModal(); popups(); })); };
+
+function form() {
+  $('form-title').textContent = invite ? 'Masaya davetlisin' : GAME.name;
+  $('rules').hidden = $('l-time').hidden = !!invite;
+  $('form-ok').textContent = invite ? 'Masaya otur' : 'Masayı kur';
+  $('name').value = store.get('name') || '';
+  $('form-err').textContent = ''; $('form-ok').disabled = false;
+  $('form-back').hidden = !!invite;
+  show('form');
+}
+$('go-new').onclick = () => show('games');
+$('games-back').onclick = home;
+$('form-back').onclick = () => show('games');
+$('resume').onclick = () => enter(seat);
+$('enter').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('name').value.trim(), used = invite;
+  if (!name) { $('form-err').textContent = 'Adını yaz.'; return; }
+  store.set('name', name);
+  $('form-ok').disabled = true; $('form-err').textContent = '';
+  const d = used ? await api('/api/join', { code: used.code, invite: used.token, name }) : await api('/api/tables', { name, minutes });
+  $('form-ok').disabled = false;
+  if (d.status === 401) return lock(d.msg);
+  if (d.status === 410) { invite = null; clearUrl(); return modal(el('h2', '', 'Davet geçersiz'), el('p', '', d.msg), button('Tamam', 'btn green', () => { closeModal(); home(); })); }
+  if (!d.token) { $('form-err').textContent = d.msg || 'Olmadı, tekrar dene.'; return; }
+  invite = null; clearUrl();
+  enter({ code: used ? used.code : d.code, token: d.token });
+};
+
+/* ---------- bağlantı ---------- */
+function enter(x) {
+  stop();
+  seat = x; store.set('seat', x); S = null; placed = []; order = []; seenLog = null; tries = 0;
+  connect();
+}
+function stop() { clearTimeout(timer); const w = ws; ws = null; w?.close(); $('net').hidden = true; }
+function forget(msg) { stop(); seat = null; S = null; store.set('seat', null); closeModal(); document.title = 'Oyun Masası'; home(); if (msg) toast(msg); }
+
+function connect() {
+  clearTimeout(timer);
+  const w = ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/ws', ['oyun', seat.code, seat.token]);
+  $('net').hidden = !!S && tries === 0;
+  w.onmessage = (e) => { if (w === ws) receive(JSON.parse(e.data)); };
+  w.onclose = (e) => {
+    if (w !== ws) return;
+    if (e.code === 4001) return forget('Bu cihaz artık masada değil.');
+    if (e.code === 4003) return forget('Masadan ayrıldın.');
+    if (e.code === 4004) return forget('Masa kapandı.');
+    tries++;
+    $('net').hidden = false;
+    timer = setTimeout(connect, Math.min(8000, 400 * 2 ** Math.min(tries, 5)) * (0.7 + Math.random() * 0.6));
+  };
+}
+function send(o) { if (ws?.readyState === 1) { ws.send(JSON.stringify(o)); return true; } toast('Bağlantı bekleniyor…'); return false; }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  keepAwake();
+  if (ws && ws.readyState > 1) { tries = Math.min(tries, 1); connect(); }
+});
+addEventListener('online', () => { if (ws && ws.readyState !== 1) connect(); });
+let wake;
+async function keepAwake() { try { if (!$('game').hidden && !document.hidden && (!wake || wake.released)) wake = await navigator.wakeLock?.request('screen'); } catch {} }
+
+function receive(m) {
+  tries = 0; $('net').hidden = true;
+  if (m.t === 'invite') return showInvite(m);
+  if (m.t === 'err') {
+    sentAt = 0;
+    if (m.state) state(m.state);
+    if (m.bad) askTable(m); else toast(m.msg);
+  } else if (m.t === 'state') state(m);
+}
+
+/* ---------- durum ---------- */
+function state(s) {
+  const old = S;
+  if (!old || old.n !== s.n || s.phase !== 'play') sentAt = 0;
+  S = s;
+  ends = s.left == null ? 0 : Date.now() + s.left;
+  tick();
+  if (s.phase === 'lobby') { placed = []; seenLog = null; if (old?.phase !== 'lobby') closeModal(); return lobby(); }
+  const have = new Set(s.rack.map((t) => t.id));
+  order = order.filter((id) => have.has(id));
+  for (const t of s.rack) if (!order.includes(t.id)) order.push(t.id);
+  placed = s.turn === s.me ? placed.filter((t) => have.has(t.id) && !s.board[t.p] && !s.pending) : [];
+  if (s.turn !== s.me || (sel != null && !have.has(sel))) sel = null;
+  if (swapping) swapping = new Set([...swapping].filter((id) => have.has(id)));
+  if (s.turn !== s.me || s.pending) swapping = null;
+  $('end').hidden = s.host !== s.me;
+  if ($('game').hidden) show('game');
+  if (old?.phase === 'play' && s.turn === s.me && old.turn !== s.me && s.phase === 'play') { buzz(60); }
+  document.title = s.phase === 'play' && s.turn === s.me ? 'Sıra sende!' : 'Oyun Masası';
+  draw(); players(); log(); popups();
+}
+const who = (id) => S.players.find((p) => p.id === id)?.name || '?';
+
+let satIds = new Set();
+function lobby() {
+  show('lobby');
+  $('leave').textContent = S.host === S.me ? 'Masayı kapat' : 'Masadan ayrıl';
+  const host = S.host === S.me, list = [];
+  for (let i = 0; i < 4; i++) {
+    const p = S.players[i], li = el('li', p ? COLORS[i] + (satIds.has(p.id) ? '' : ' sit') : 'empty');
+    if (p) {
+      li.append(el('span', '', p.name), el('small', '', p.id === S.host ? 'Masanın sahibi' : p.on ? 'Hazır' : 'Bağlantısı koptu'));
+      if (host && p.id !== S.me) li.append(button('Çıkar', '', () => send({ t: 'kick', pid: p.id })));
+    }
+    if (!p) {
+      const inv = S.invites?.[i - S.players.length];
+      li.append(el('span', '', inv ? 'Davet gönderildi' : 'Boş sandalye'));
+      if (host) li.append(inv ? button('İptal et', '', () => send({ t: 'uninvite', id: inv })) : button('Davet et', 'btn gold', () => send({ t: 'invite' })));
+    }
+    list.push(li);
+  }
+  $('seats').replaceChildren(...list);
+  satIds = new Set(S.players.map((p) => p.id));
+  $('felt-name').textContent = GAME.name; $('felt-n').textContent = S.players.length + ' kişi · ' + S.limit / 6e4 + ' dk süre';
+  $('start').hidden = !host; $('start').disabled = S.players.length < 2;
+  $('lobby-wait').textContent = S.players.length < 2 ? (host ? 'Her davet tek kişiliktir ve 24 saat geçerlidir.' : 'Diğerleri bekleniyor.') : host ? 'Herkes geldiyse başla!' : who(S.host) + ' oyunu başlatacak.';
+}
+$('start').onclick = () => send({ t: 'start' });
+$('leave').onclick = () => (S.host === S.me ? askClose() : send({ t: 'leave' }));
+$('end').onclick = () => askClose();
+function askClose() {
+  modal(el('h2', '', 'Masa kapatılsın mı?'), el('p', '', 'Oyun ve puanlar silinir, tüm davetler geçersiz olur. Geri alınamaz.'),
+    button('Masayı kapat', 'btn red', () => { closeModal(); send({ t: 'close' }); }), button('Vazgeç', 'link', () => { closeModal(); popups(); }));
+}
+function showInvite(m) {
+  const url = location.origin + location.pathname + '#d=' + seat.code + '.' + m.token, p = m.pid && who(m.pid);
+  const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Davet kopyalandı.'); } catch { toast('Kopyalanamadı.'); } };
+  modal(el('h2', '', p ? p + ' için yeni link' : 'Tek kişilik davet'),
+    el('p', '', p ? 'Bu linki açan cihaz ' + p + ' olarak oyuna döner, eski cihazı çıkar.' : 'Yalnızca bir kişiye gönder. İlk açıp masaya oturan kullanır, sonra link ölür.'),
+    ...(navigator.share ? [button('Gönder', 'btn green', () => navigator.share({ text: 'Oyun masasına davetlisin. Bu link sana özel:', url }).then(closeModal).catch(() => {}))] : []),
+    button('Linki kopyala', navigator.share ? 'link' : 'btn green', copy), button('Kapat', 'link', closeModal));
+}
+
+/* ---------- tahta: yalnızca değişen kareler yenilenir ---------- */
+const cells = LAYOUT.map((k, i) => { const c = el('div'); c.setAttribute('role', 'gridcell'); c._k = ''; return c; });
+$('board').append(...cells);
+function draw() {
+  const mine = new Map(placed.map((t) => [t.p, t])), wait = new Map((S.pending?.tiles || []).map((t) => [t.p, t])), last = new Set(S.last);
+  const seatOf = (id) => S.players.findIndex((p) => p.id === id), me = seatOf(S.me), asker = S.pending ? seatOf(S.pending.pid) : 0;
+  for (let i = 0; i < N * N; i++) {
+    const t = mine.get(i) || wait.get(i) || S.board[i];
+    const cls = t ? 'c t' + ' p' + (t.o ?? (mine.has(i) ? me : asker)) + (mine.has(i) ? ' mine' : wait.has(i) ? ' wait' : last.has(i) ? ' last' : '') + (t.b ? ' joker' : '') : 'c ' + (i === MID ? 'mid' : LAYOUT[i]);
+    const txt = t ? t.l : i === MID ? '★' : LAYOUT[i], key = cls + txt, c = cells[i];
+    if (c._k === key) continue;
+    c._k = key; c.className = cls; c.textContent = txt;
+    if (t) c.append(el('u', '', points(t.l)));
+  }
+  rack(); status();
+}
+/* ---------- süre ---------- */
+let ends = 0;
+function tick() {
+  const c = $('clock'), on = !!S && S.phase === 'play' && ends > 0;
+  c.hidden = !on;
+  if (!on) return;
+  const s = Math.max(0, Math.ceil((ends - Date.now()) / 1000)), t = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  if (c.textContent !== t) c.textContent = t;
+  c.classList.toggle('hurry', s <= 15);
+}
+setInterval(() => { if (!document.hidden) tick(); }, 250);
+let minutes = Math.min(10, Math.max(1, store.get('minutes') || 2));
+function setMinutes(d) {
+  minutes = Math.min(10, Math.max(1, minutes + d)); store.set('minutes', minutes);
+  $('t-val').textContent = minutes + ' dakika'; $('t-less').disabled = minutes === 1; $('t-more').disabled = minutes === 10;
+}
+$('t-less').onclick = () => setMinutes(-1); $('t-more').onclick = () => setMinutes(1); setMinutes(0);
+
+function rack() {
+  const on = new Set(placed.map((t) => t.id)), by = new Map(S.rack.map((t) => [t.id, t]));
+  $('rack').replaceChildren(...order.map((id) => {
+    const t = by.get(id), d = el('div', 'tile p' + S.players.findIndex((p) => p.id === S.me) + (on.has(id) ? ' gone' : '') + (sel === id || swapping?.has(id) ? ' sel' : ''), t.l === BLANK ? '★' : t.l);
+    d.dataset.id = id;
+    if (t.l !== BLANK) d.append(el('u', '', points(t.l)));
+    return d;
+  }));
+}
+function status() {
+  const my = S.turn === S.me && S.phase === 'play' && !S.pending, r = placed.length ? evaluate(S.board, placed) : null;
+  let t;
+  if (S.pending) t = S.pending.pid === S.me ? 'Masadakiler oyluyor…' : who(S.pending.pid) + ' masaya soruyor.';
+  else if (sentAt) t = "TDK'ya soruluyor…";
+  else if (swapping) t = 'Değişecek harflere dokun.';
+  else if (r) t = r.ok ? r.words.map((w) => w.word).join(', ') + ': ' + r.score + ' puan' : r.err;
+  else t = my ? 'Sıra sende!' : 'Sıra: ' + who(S.turn);
+  $('status').textContent = t + (r || swapping ? '' : ' · Torbada ' + S.bag);
+  const p = $('b-play');
+  p.textContent = swapping ? 'Değiştir' : r?.ok ? 'Oyna +' + r.score : 'Oyna';
+  p.disabled = !my || !!sentAt || (swapping ? !swapping.size : !r?.ok);
+  $('b-shuffle').textContent = placed.length ? 'Topla' : 'Karıştır';
+  $('b-swap').textContent = swapping ? 'Vazgeç' : 'Değiştir';
+  $('b-swap').disabled = !my || !!sentAt || S.bag < 7;
+  $('b-pass').disabled = !my || !!sentAt;
+}
+let awayT;
+function players() {
+  clearTimeout(awayT);
+  let next = Infinity;
+  $('players').replaceChildren(...S.players.map((p, i) => {
+    const d = el('div', 'pl ' + COLORS[i] + (S.turn === p.id && S.phase === 'play' ? ' turn' : '') + (p.on ? '' : ' off'));
+    d.append(el('span', '', p.name + (p.on ? '' : ' (koptu)')), el('b', '', p.score));
+    if (!p.on && S.host === S.me) d.append(button('Yeni link', 'link', () => send({ t: 'invite', pid: p.id })));
+    if (!p.on && p.id === S.turn && !S.pending && S.phase === 'play') {
+      if (p.away >= 120000) d.append(button('Sırasını geç', 'link', () => send({ t: 'skip', n: S.n })));
+      else next = Math.min(next, 120000 - p.away);
+    }
+    return d;
+  }));
+  if (next < Infinity) { const s = S; awayT = setTimeout(() => { if (S !== s) return; for (const p of S.players) if (!p.on) p.away += next + 500; players(); }, next + 500); }
+}
+function log() {
+  const line = (x) => {
+    const n = who(x.pid), li = el('li', '', x.kind === 'play' ? `${n}: ${x.words.join(', ')} +${x.score}${x.bingo ? ' (7 harf!)' : ''}` : n + { swap: ` ${x.k} harf değiştirdi`, pass: ' pas geçti', timeout: ' süresini doldurdu, pas geçildi', skip: ' yoktu, sırası geçildi', reject: `: ${(x.words || []).join(', ')} kabul edilmedi` }[x.kind]);
+    if (x.m) li.append(el('small', '', x.words[0] + ': ' + x.m));
+    return li;
+  };
+  const key = JSON.stringify(S.log.at(-1)) + S.log.length;
+  if (key === seenLog) return;
+  const fresh = seenLog !== null; seenLog = key;
+  const lines = () => S.log.slice().reverse().map(line);
+  $('log').replaceChildren(...lines());
+  $('b-log').onclick = () => { const o = el('ol', 'log'); o.append(...(S.log.length ? lines() : [el('li', '', 'Henüz hamle yok.')])); modal(el('h2', '', 'Geçmiş'), o, button('Tamam', 'btn green', () => { closeModal(); popups(); })); };
+  const x = S.log.at(-1);
+  if (fresh && x?.kind === 'timeout' && x.pid === S.me) toast('Süren doldu, pas geçildi.');
+  else if (fresh && x && x.pid !== S.me) toast(line({ ...x, m: '' }).textContent);
+}
+
+/* ---------- pencereler ---------- */
+function popups() {
+  const k = S.phase === 'over' ? 'over' : S.pending ? 'vote' + S.n + (S.me in S.pending.votes) : '';
+  if (($('modal').dataset.k || '') === k) return;
+  if (!k) return $('modal').dataset.k ? closeModal() : undefined;
+  if (k === 'over') {
+    const rank = [...S.players].sort((a, b) => b.score - a.score), top = rank.filter((p) => p.score === rank[0].score);
+    modal(el('h2', '', top.length > 1 ? 'Berabere!' : top[0].id === S.me ? 'Kazandın!' : top[0].name + ' kazandı!'),
+      ...rank.map((p) => { const d = el('div', 'rank ' + COLORS[S.players.indexOf(p)]); d.append(el('span', '', p.name), el('span', '', p.score)); return d; }),
+      button('Yeni oyun', 'btn green', () => send({ t: 'again' })), ...(S.host === S.me ? [button('Masayı kapat', 'link', askClose)] : []), button('Tahtaya bak', 'link', () => { $('modal').hidden = true; }));
+  } else {
+    const p = S.pending, mine = p.pid === S.me;
+    if (mine || S.me in p.votes) modal(el('h2', '', 'Oylar bekleniyor'), el('p', '', p.unknown.join(', ')), ...(mine ? [button('Hamleyi geri al', 'btn orange', () => send({ t: 'undo' }))] : []));
+    else modal(el('h2', '', p.unknown.join(', ')), el('p', '', (p.down ? "TDK'ya şu an ulaşılamıyor. " : "Bu kelime TDK'da yok. ") + who(p.pid) + ' masaya soruyor, kabul mü? (' + p.score + ' puan)'),
+      (() => { const d = el('div', 'two'); d.append(button('Kabul', 'btn green', () => send({ t: 'vote', ok: true, n: S.n })), button('Olmaz', 'btn red', () => send({ t: 'vote', ok: false, n: S.n }))); return d; })());
+  }
+  $('modal').dataset.k = k;
+}
+function askTable(m) {
+  modal(el('h2', '', m.msg), el('p', '', 'Harfleri değiştirebilir ya da masadakilerin oyuna sunabilirsin.'),
+    button('Düzelteyim', 'btn green', closeModal), button('Yine de masaya sor', 'link', () => { closeModal(); play(true); }));
+}
+function pickLetter(done) {
+  const g = el('div', 'abc');
+  for (const l of Object.keys(LETTERS)) g.append(button(l, '', () => { closeModal(); done(l); }));
+  modal(el('h2', '', 'Joker hangi harf olsun?'), g, button('Vazgeç', 'link', closeModal));
+}
+
+/* ---------- hamle ---------- */
+function put(id, p) {
+  if (!myTurn()) return notNow();
+  if (S.board[p] || placed.some((t) => t.p === p && t.id !== id)) return;
+  const t = S.rack.find((x) => x.id === id), old = placed.find((x) => x.id === id);
+  if (!t) return;
+  const go = (l, b) => { placed = placed.filter((x) => x.id !== id); placed.push({ id, p, l, b }); sel = null; buzz(8); draw(); };
+  if (t.l !== BLANK) go(t.l, 0); else if (old) go(old.l, 1); else pickLetter((l) => go(l, 1));
+}
+const take = (id) => { placed = placed.filter((t) => t.id !== id); draw(); };
+function play(ask = false) {
+  if (!send({ t: 'play', n: S.n, tiles: placed.map(({ id, p, l, b }) => (b ? { id, p, l } : { id, p })), ...(ask ? { ask: true } : {}) })) return;
+  const t = sentAt = Date.now(); status();
+  setTimeout(() => { if (sentAt === t) { sentAt = 0; if (S) status(); } }, 7000);
+}
+$('b-play').onclick = () => {
+  if (swapping) { if (send({ t: 'swap', n: S.n, ids: [...swapping] })) swapping = null; return draw(); }
+  play();
+};
+$('b-shuffle').onclick = () => { if (placed.length) placed = []; else for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } draw(); };
+$('b-swap').onclick = () => { placed = []; sel = null; swapping = swapping ? null : new Set(); draw(); };
+$('b-pass').onclick = () => modal(el('h2', '', 'Pas geçilsin mi?'), el('p', '', 'Herkes üst üste ikişer kez pas geçerse oyun biter.'),
+  button('Pas geç', 'btn pink', () => { closeModal(); send({ t: 'pass', n: S.n }); }), button('Vazgeç', 'link', closeModal));
+
+/* ---------- dokunma ve sürükleme ---------- */
+const ghost = $('ghost');
+let drag = null, raf = 0;
+const cellAt = (x, y) => {
+  const { box, view: v } = drag;
+  if (x < v.left || x > v.right || y < v.top || y > v.bottom) return -1;
+  const c = Math.floor((x - box.x) / box.s), r = Math.floor((y - box.y) / box.s);
+  return r >= 0 && c >= 0 && r < N && c < N ? r * N + c : -1;
+};
+function down(e) {
+  if (!S || S.phase !== 'play' || drag || e.button > 0) return;
+  const a = cells[0].getBoundingClientRect(), b = cells[N * N - 1].getBoundingClientRect();
+  drag = { view: $('board').getBoundingClientRect(), box: { x: a.left, y: a.top, s: (b.right - a.left) / N }, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: null, move: false, aim: -1, pid: e.pointerId, touch: e.pointerType !== 'mouse' };
+  const tile = e.target.closest('#rack .tile');
+  if (tile && !tile.classList.contains('gone')) drag.id = +tile.dataset.id;
+  else if (e.currentTarget.id === 'board') { const p = cellAt(e.clientX, e.clientY), t = placed.find((x) => x.p === p); drag.cell = p; if (t) drag.id = t.id; }
+}
+function moved() {
+  raf = 0;
+  if (!drag?.move) return;
+  const y = drag.y - (drag.touch ? 46 : 0); // parmak harfi kapatmasın
+  ghost.style.transform = `translate3d(${drag.x - 28}px,${y - 28}px,0)`;
+  let p = cellAt(drag.x, y);
+  if (p >= 0 && (S.board[p] || placed.some((t) => t.p === p && t.id !== drag.id))) p = -1;
+  if (p !== drag.aim) { cells[drag.aim]?.classList.remove('aim'); cells[p]?.classList.add('aim'); drag.aim = p; }
+}
+addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (!drag.move && drag.id != null && !swapping && !drag.no && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 7) {
+    if (!myTurn()) { drag.no = true; return notNow(); }
+    drag.move = true;
+    const t = S.rack.find((x) => x.id === drag.id);
+    ghost.className = 'tile p' + S.players.findIndex((p) => p.id === S.me);
+    ghost.textContent = t.l === BLANK ? '★' : t.l; ghost.hidden = false;
+    $('rack').querySelector(`[data-id="${drag.id}"]`)?.classList.add('gone');
+  }
+  if (drag.move && !raf) raf = requestAnimationFrame(moved);
+}, { passive: true });
+function up(e) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  if (drag.move) { drag.x = e.clientX || drag.x; drag.y = e.clientY || drag.y; moved(); }
+  cancelAnimationFrame(raf); raf = 0;
+  const d = drag; drag = null; ghost.hidden = true; cells[d.aim]?.classList.remove('aim');
+  if (!S || S.phase !== 'play') return;
+  if (d.move) {
+    if (e.type === 'pointercancel') return draw();
+    if (d.aim >= 0) { put(d.id, d.aim); return rack(); }
+    return take(d.id);
+  }
+  if (e.type === 'pointercancel' || d.no) return;
+  if (d.cell != null) { if (d.id != null) { if (!sentAt) take(d.id); } else if (sel != null && d.cell >= 0) put(sel, d.cell); return; }
+  if (d.id == null) return;
+  if (!myTurn()) return notNow();
+  if (swapping) swapping.has(d.id) ? swapping.delete(d.id) : swapping.add(d.id); else sel = sel === d.id ? null : d.id;
+  rack(); status();
+}
+for (const id of ['board', 'rack']) $(id).addEventListener('pointerdown', down);
+addEventListener('pointerup', up); addEventListener('pointercancel', up);
+
+/* ---------- uygulama olarak yükleme ---------- */
+let prompt;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; $('install').hidden = false; });
+const ios = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
+if (ios) $('install').hidden = false;
+$('install').onclick = async () => {
+  if (prompt) { prompt.prompt(); await prompt.userChoice; prompt = null; $('install').hidden = true; }
+  else modal(el('h2', '', 'Ana ekrana ekle'), el('p', '', "Safari'de Paylaş düğmesine, sonra Ana Ekrana Ekle seçeneğine dokun."), button('Tamam', 'btn green', closeModal));
+};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+async function route() {
+  const m = /^#d=([0-9a-f]{20})\.([0-9a-f]{64})$/.exec(location.hash);
+  if (m) {
+    if (seat?.code === m[1]) {
+      // Aynı masada oturan kişi kendi linkine tekrar dokunduysa doğrudan dön
+      clearUrl(); return enter(seat);
+    }
+    stop(); S = null; invite = { code: m[1], token: m[2] };
+    return form();
+  }
+  if (location.hash) clearUrl();
+  if (ws) return;
+  if (!store.get('ses')) return seat ? enter(seat) : lock();
+  home();
+  const d = await api('/api/session', { op: 'check' });
+  if (d.status === 401 && !ws) seat ? (store.set('ses', null), enter(seat)) : lock(d.msg);
+}
+addEventListener('hashchange', route);
+route();

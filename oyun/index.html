@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://oyun-masasi.oyun-masasi.workers.dev wss://oyun-masasi.oyun-masasi.workers.dev; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b8f9c">
+<title>Oyun Masası</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="fonts/LilitaOne-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="sky" aria-hidden="true"><i>Ğ</i><i>A</i><i>Ş</i><i>K</i><i>Ö</i><i>İ</i></div>
+
+<main id="lock" class="screen" hidden>
+  <div class="hero" aria-hidden="true"><span class="halo"></span><b class="big t1">O</b><b class="big t2">Y</b><b class="big t3">U</b><b class="big t4">N</b><em class="sp s1"></em><em class="sp s2"></em></div>
+  <h1 class="title">Oyun Masası</h1>
+  <form id="login" class="panel">
+    <input id="user" type="text" value="aile" autocomplete="username" hidden>
+    <label>Şifre<input id="pw" type="password" maxlength="200" autocomplete="current-password"></label>
+    <p id="login-err" class="err" role="alert"></p>
+    <button class="btn green" id="login-ok">Giriş yap</button>
+  </form>
+  <p class="sub">Davet edildiysen şifre gerekmez, sana gelen linke dokun.</p>
+</main>
+
+<main id="home" class="screen" hidden>
+  <div class="hero" aria-hidden="true"><span class="halo"></span><b class="big t1">O</b><b class="big t2">Y</b><b class="big t3">U</b><b class="big t4">N</b><em class="sp s1"></em><em class="sp s2"></em></div>
+  <h1 class="title">Oyun Masası</h1>
+  <button id="resume" class="btn gold" hidden>Masaya dön</button>
+  <button id="go-new" class="row red"><span class="ic">+</span><span>Masa kur<small>Oyunu seç, arkadaşlarını davet et</small></span></button>
+  <button id="install" class="link" hidden>Uygulama olarak yükle</button>
+  <div class="two"><button id="out" class="link">Çıkış yap</button><button id="out-all" class="link">Her cihazdan çık</button></div>
+</main>
+
+<main id="games" class="screen" hidden>
+  <h1 class="title">Ne oynayalım?</h1>
+  <div id="game-list" class="list"></div>
+  <button class="link" id="games-back">Geri dön</button>
+</main>
+
+<main id="form" class="screen" hidden>
+  <h1 class="title" id="form-title"></h1>
+  <form id="enter" class="panel" autocomplete="off">
+    <label>Adın<input id="name" maxlength="14" spellcheck="false"></label>
+    <div id="l-time"><b>Oyuncu süresi</b>
+      <div class="step"><button type="button" id="t-less" class="btn blue" aria-label="Azalt">−</button><output id="t-val"></output><button type="button" id="t-more" class="btn blue" aria-label="Artır">+</button></div>
+      <small>Süre dolarsa o tur pas geçilir.</small></div>
+    <p id="form-err" class="err" role="alert"></p>
+    <button class="btn green" id="form-ok"></button>
+  </form>
+  <div id="rules" class="panel rules" hidden></div>
+  <button class="link" id="form-back">Geri dön</button>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <h1 class="title">Masa hazır</h1>
+  <div class="table"><ul id="seats" class="seats"></ul><div class="felt" aria-hidden="true"><b id="felt-name"></b><small id="felt-n"></small></div></div>
+  <button id="start" class="btn green">Oyunu başlat</button>
+  <p id="lobby-wait" class="sub"></p>
+  <div class="two"><button class="link" data-rules>Kurallar</button><button class="link" id="leave"></button></div>
+</main>
+
+<main id="game" hidden>
+  <header id="players"></header>
+  <section id="board-area"><div id="board-wrap"><div id="board" role="grid" aria-label="Oyun tahtası"></div></div></section>
+  <section id="side">
+    <div class="bar"><p id="status" role="status"></p><b id="clock" class="clock" hidden></b></div>
+    <div id="rack" aria-label="Harflerin"></div>
+    <div id="actions">
+      <button id="b-shuffle" class="btn blue sm">Karıştır</button>
+      <button id="b-swap" class="btn orange sm">Değiştir</button>
+      <button id="b-pass" class="btn pink sm">Pas</button>
+      <button id="b-play" class="btn green">Oyna</button>
+    </div>
+    <ol id="log" class="log"></ol>
+    <div class="ends"><button class="link" id="b-log">Geçmiş</button><button class="link" data-rules>Kurallar</button><button class="link" id="end" hidden>Masayı kapat</button></div>
+  </section>
+</main>
+
+<div id="modal" hidden><div id="card" class="panel" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="alert"></div>
+<div id="net" hidden>Bağlanıyor…</div>
+<div id="ghost" class="tile" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
