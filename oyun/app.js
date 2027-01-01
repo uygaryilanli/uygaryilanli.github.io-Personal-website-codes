@@ -1,4 +1,5 @@
 import { N, MID, LAYOUT, LETTERS, BLANK, points, evaluate } from './engine.js';
+import { kizma } from './kizma.js';
 import { ses, sesAcik, sesDegistir } from './ses.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -33,7 +34,15 @@ const GAMES = [
     'İlk başlayan her elde değişir. Puanlar masa kapanana kadar sayılır.',
     'Her hamle için 1 dakikan var. Süre dolarsa sıra rakibine geçer.',
   ] },
-  { id: 'kizma', name: 'Kızma Birader', info: 'Yakında', ic: '4', color: 'green' },
+  { id: 'kizma', name: 'Kızma Birader', max: 4, info: '2-4 kişi', ic: '6', color: 'green', rules: [
+    'Herkesin 4 taşı var. Amaç, dördünü de tahtayı dolaştırıp kendi renginizdeki eve sokmak.',
+    'Taş çıkarmak için 6 atmak gerekir. 6 atan bir daha atar.',
+    'Rakibin üstüne gelirsen onu başlangıca yollarsın. Kendi taşının üstüne gelemezsin.',
+    'Eve tam sayıyla girilir. Evde kendi taşının üstünden atlanmaz.',
+    'Oynayabilecek tek taşın varsa kendiliğinden yürür. Birden fazlaysa parlayanlardan birine dokun.',
+    'Her zar ve seçim için 1 dakikan var. Süre dolarsa sıra geçer.',
+    'Dört taşını eve ilk sokan kazanır.',
+  ] },
   { id: 'emlak', name: 'Emlak oyunu', info: 'Yakında', ic: '₺', color: 'orange' },
 ];
 let pick = GAMES[0]; // masa kurarken seçilen oyun
@@ -229,11 +238,14 @@ function state(s) {
   const gel = Math.max(0, ...s.players.map((p) => p.gel || 0));
   if (gel) gelT = setTimeout(() => { if (S !== s) return; for (const p of s.players) p.gel = 0; s.phase === 'lobby' ? lobby() : players(); }, gel + 200);
   ends = s.left == null ? 0 : Date.now() + s.left;
-  if (old && old.n !== s.n) sounds(old, s);
+  if (old && old.n !== s.n && s.game !== 'kizma') sounds(old, s);
   tick();
-  if (s.phase === 'lobby') { placed = []; seenLog = null; if (old?.phase !== 'lobby') closeModal(); return lobby(); }
-  $('game').classList.toggle('xox', s.game === 'xox');
+  if (s.phase === 'lobby') { placed = []; seenLog = null; kb.stop(); if (old?.phase !== 'lobby') closeModal(); return lobby(); }
+  document.body.dataset.g = s.game;
+  if (s.phase === 'over' && old?.phase === 'play' && s.game !== 'kizma') parti(s);
+  $('game').className = s.game === 'kelime' ? '' : 'baska ' + s.game;
   if (s.game === 'xox') return xox(old);
+  if (s.game === 'kizma') return kizmaState(old);
   const have = new Set(s.rack.map((t) => t.id));
   order = order.filter((id) => have.has(id));
   for (const t of s.rack) if (!order.includes(t.id)) order.push(t.id);
@@ -327,6 +339,41 @@ function draw() {
   }
   rack(); status();
 }
+// Kazananın ekranına konfeti yağar
+function parti(s) {
+  const top = Math.max(...s.players.map((p) => p.score)), me = s.players.find((p) => p.id === s.me);
+  const won = s.game === 'xox' ? s.win && s.players[s.board[s.win[0]].o].id === s.me : me.score === top;
+  if (!won || document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const d = el('div'); d.id = 'parti'; d.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 36; i++) {
+    const c = el('i'), r = Math.random, v = { x: r() * 100 + 'vw', dx: r() * 120 - 60 + 'px', t: 1.5 + r() * 1.4 + 's', w: r() * 0.6 + 's', r: r() * 1000 - 500 + 'deg', c: ['#ffc928', '#ff4fa3', '#2fd37a', '#3fa7ff', '#ff8c42', '#fff'][i % 6] };
+    for (const k in v) c.style.setProperty('--' + k, v[k]);
+    d.append(c);
+  }
+  document.body.append(d); setTimeout(() => d.remove(), 3800);
+}
+
+/* ---------- Kızma Birader ---------- */
+const kb = kizma({ root: $('kb'), die: $('kb-die'), roll: $('kb-roll'), send, ses, buzz, done: kizmaDone });
+function kizmaState(old) {
+  $('end').hidden = S.host !== S.me;
+  const fresh = !old || $('game').hidden || old.phase !== 'play';
+  if ($('game').hidden) show('game');
+  const x = S.log.at(-1);
+  if (old && old.n !== S.n && x?.kind === 'timeout' && JSON.stringify(x) + S.log.length !== JSON.stringify(old.log.at(-1)) + old.log.length) toast(x.pid === S.me ? 'Süren doldu, sıra geçti.' : who(x.pid) + ' süresini doldurdu.');
+  kb.show(S, fresh);
+}
+function kizmaDone(s, was) { // zar ve taş hareketi bitince
+  if (!S || S.game !== 'kizma') return;
+  const my = s.phase === 'play' && s.turn === s.me;
+  $('status').textContent = s.phase === 'over' ? who(s.players.find((p) => p.score === 4)?.id) + ' bitirdi!' : my ? (s.die ? s.die + ' attın, taşını seç!' : was?.turn === s.me && s.ev?.v === 6 ? '6 attın, bir daha at!' : 'Sıra sende, zar at!') : 'Sıra: ' + who(s.turn);
+  document.title = my ? 'Sıra sende!' : 'Oyun Masası';
+  if (my && was && was.turn !== s.me) { ses('sira'); buzz(60); }
+  if (s.phase === 'over' && was?.phase === 'play') { ses('bitti'); parti(s); }
+  players(s);
+  if (s === S) popups();
+}
+
 /* ---------- XOX ---------- */
 let marked = -1; // dokunulan ama sunucunun henüz onaylamadığı kare
 const xo = Array.from({ length: 9 }, (_, p) => { const b = el('button'); b.type = 'button'; b.onclick = () => mark(p); return b; });
@@ -411,12 +458,12 @@ function status() {
   $('b-pass').disabled = !my || !!sentAt;
 }
 let awayT;
-function players() {
+function players(s = S) {
   clearTimeout(awayT);
   let next = Infinity;
-  $('players').replaceChildren(...S.players.map((p, i) => {
-    const d = el('div', 'pl ' + COLORS[i] + (S.turn === p.id && S.phase === 'play' ? ' turn' : '') + (p.on ? '' : ' off'));
-    d.append(el('span', '', (S.game === 'xox' ? 'XO'[i] + ' · ' : '') + p.name + (p.on ? '' : p.gel > 0 ? ' (bağlanıyor)' : ' (koptu)')), el('b', '', p.score));
+  $('players').replaceChildren(...s.players.map((p, i) => {
+    const d = el('div', 'pl ' + COLORS[i] + (s.turn === p.id && s.phase === 'play' ? ' turn' : '') + (p.on ? '' : ' off'));
+    d.append(el('span', '', (S.game === 'xox' ? 'XO'[i] + ' · ' : '') + p.name + (p.on ? '' : p.gel > 0 ? ' (bağlanıyor)' : ' (koptu)')), el('b', '', S.game === 'kizma' ? p.score + '/4' : p.score));
     if (!p.on && !(p.gel > 0) && S.host === S.me) d.append(button('Yeni link', 'link', () => send({ t: 'invite', pid: p.id })));
     if (!p.on && p.id === S.turn && !S.pending && S.phase === 'play') {
       if (p.away >= 120000) d.append(button('Sırasını geç', 'link', () => send({ t: 'skip', n: S.n })));
@@ -445,13 +492,14 @@ function log() {
 
 /* ---------- pencereler ---------- */
 function popups() {
+  if (S.game === 'kizma' && kb.busy()) return;
   const k = S.game === 'xox' ? '' : S.phase === 'over' ? 'over' : S.pending ? 'vote' + S.n + (S.me in S.pending.votes) : '';
   if (($('modal').dataset.k || '') === k) return;
   if (!k) return $('modal').dataset.k ? closeModal() : undefined;
   if (k === 'over') {
     const rank = [...S.players].sort((a, b) => b.score - a.score), top = rank.filter((p) => p.score === rank[0].score);
-    modal(el('h2', '', top.length > 1 ? 'Berabere!' : top[0].id === S.me ? 'Kazandın!' : top[0].name + ' kazandı!'),
-      ...rank.map((p) => { const d = el('div', 'rank ' + COLORS[S.players.indexOf(p)]); d.append(el('span', '', p.name), el('span', '', p.score)); return d; }),
+    modal(el('div', 'kupa', '★'), el('h2', '', top.length > 1 ? 'Berabere!' : top[0].id === S.me ? 'Kazandın!' : top[0].name + ' kazandı!'),
+      ...rank.map((p) => { const d = el('div', 'rank ' + COLORS[S.players.indexOf(p)]); d.append(el('span', '', p.name), el('span', '', S.game === 'kizma' ? p.score + '/4 evde' : p.score)); return d; }),
       button('Yeni oyun', 'btn green', () => send({ t: 'again' })), ...(S.host === S.me ? [button('Masayı kapat', 'link', askClose)] : []), button('Tahtaya bak', 'link', () => { $('modal').hidden = true; }));
   } else {
     const p = S.pending, mine = p.pid === S.me;
