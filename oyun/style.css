@@ -212,9 +212,13 @@ input{display:block;width:100%;height:52px;margin-top:4px;padding:0 14px;border-
 .papaz #pz-side{display:flex;flex-direction:column;gap:10px;padding-bottom:6px}
 #pz-el{--w:min(calc((100vw - 16px)/var(--k)),58px);display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:6px 0;min-height:calc(var(--w)*1.4)}
 #pz-el .kart{width:calc(var(--w) - 4px);margin:0 2px;transition:transform .14s}
-#pz-el .hadi{outline:3px solid #ffc928;transform:translateY(-3px)}
-#pz-el .secili{transform:translateY(-12px)}
+#pz-el .secili{transform:translateY(-10px) scale(1.06);outline:4px solid #ffc928;z-index:2}
+#pz-el .olmaz{outline:3px solid #ff4d6d;animation:olmaz .36s}
+@keyframes olmaz{25%,75%{transform:translateX(-5px)}50%{transform:translateX(5px)}}
 .pz-bos{font:400 20px/1.2 Lilita;align-self:center;text-shadow:0 2px 0 #8a1733}
+.pz-sira{align-items:center;gap:10px;animation:sira .3s ease-out both}.pz-sira small{font:400 17px/1.1 Lilita;text-align:right}
+.pz-sira+.pz-sira{animation-delay:.15s}.pz-sira+.pz-sira+.pz-sira{animation-delay:.3s}.pz-sira+.pz-sira+.pz-sira+.pz-sira{animation-delay:.45s}
+@keyframes sira{from{opacity:0;transform:translateX(-24px)}}
 .papaz .pl b{font-size:17px}
 .kupa.kara{background:linear-gradient(#ff7a8f,#dc2b4d);box-shadow:0 6px 0 #8a1733,0 0 0 12px #ff4d6d40;text-shadow:0 3px 0 #8a1733}
 /* konfeti */

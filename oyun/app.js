@@ -46,10 +46,10 @@ const GAMES = [
   ] },
   { id: 'papaz', name: 'Papaz kimde kaldı', max: 4, info: '2-4 kişi', ic: '♛', color: 'orange', rules: [
     'Destede tek papaz vardır, yani onun eşi yoktur. Amaç, sonda papazla kalmamak.',
-    'Kartlar dağıtılınca herkes elindeki çiftleri yere atar. 3 ile 3, kız ile kız gibi.',
+    'Kartlar dağıtılınca herkes elindeki çiftleri bulup yere atar. 3 ile 3, kız ile kız gibi. Bunun için 2 dakika var.',
     'Sırası gelen, yanındakinin kapalı kartlarından birine dokunur. Kart yukarı kalkar. Yeniden dokununca ya da düğmeye basınca çeker.',
-    'Çektiğin kart elindekiyle çift olursa ikisini yere atarsın. Olmazsa sende kalır, sıra geçer.',
-    'Kartı biten kurtulur. Elinde papaz kalan kaybeder.',
+    'Çektiğin kart elindekiyle çift olursa iki kartı da seçip yere atarsın. Olmazsa sende kalır, sıra geçer.',
+    'Kartı biten kurtulur, kurtulanlar sıraya dizilir. Elinde papaz kalan kaybeder.',
     'Papaz sana gelince yalnızca sen ve onu verdiğin kişi bilirsiniz. Belli etme!',
     'Her hamle için 1 dakikan var. Süre dolarsa oyun senin yerine rastgele kart çeker.',
   ] },
@@ -396,13 +396,18 @@ function papazState(old) {
   if (fresh) players(S);
   pz.show(S, fresh);
 }
+const SIRA = ['İlk', 'İkinci', 'Üçüncü'];
 function papazDone(s, was) {
   if (!S || S.game !== 'papaz') return;
-  const my = s.phase === 'play' && s.turn === s.me, me = s.players.find((p) => p.id === s.me);
-  $('status').textContent = s.phase === 'over' ? (s.kalan === s.me ? 'Papaz sende kaldı!' : 'Papaz kalan: ' + who(s.kalan)) : s.ayik ? 'Çiftlerini at!' : my ? (s.es ? 'Çift oldu, yere at!' : 'Sıra sende, kart çek!') : 'Sıra: ' + who(s.turn);
+  const my = s.phase === 'play' && s.turn === s.me;
+  $('status').textContent = s.phase === 'over' ? (s.kalan === s.me ? 'Papaz sende kaldı!' : 'Papaz kalan: ' + who(s.kalan)) : s.ayik ? 'Çiftlerini bul!' : my ? (s.es ? 'Çift oldu, bul ve at!' : 'Sıra sende, kart çek!') : 'Sıra: ' + who(s.turn);
   document.title = my ? 'Sıra sende!' : 'Oyun Masası';
   if (my && !s.es && was && was.turn !== s.me) { ses('sira'); buzz(60); }
-  if (was?.phase === 'play' && s.phase === 'play' && !me.tiles && was.players.find((p) => p.id === s.me).tiles) { toast('Kartların bitti, kurtuldun!'); ses('bitti'); }
+  const yeni = was?.phase === 'play' && s.phase === 'play' ? s.cikan.slice(was.cikan.length) : [];
+  if (yeni.length) {
+    const ben = yeni.includes(s.me), i = s.cikan.indexOf(ben ? s.me : yeni[0]);
+    toast(ben ? SIRA[i] + ' kurtulan sensin!' : SIRA[i] + ' kurtulan: ' + who(yeni[0])); if (ben) ses('bitti');
+  }
   if (s.phase === 'over' && was?.phase === 'play') { ses(s.kalan === s.me ? 'yanlis' : 'bitti'); parti(s); }
   players(s);
   if (s === S) popups();
@@ -497,7 +502,7 @@ function players(s = S) {
   let next = Infinity;
   $('players').replaceChildren(...s.players.map((p, i) => {
     const d = el('div', 'pl ' + COLORS[i] + (s.turn === p.id && s.phase === 'play' ? ' turn' : '') + (p.on ? '' : ' off'));
-    d.append(el('span', '', (S.game === 'xox' ? 'XO'[i] + ' · ' : '') + p.name + (p.on ? '' : p.gel > 0 ? ' (bağlanıyor)' : ' (koptu)')), el('b', '', S.game === 'kizma' ? p.score + '/4' : S.game === 'papaz' ? (s.phase === 'over' ? (p.id === s.kalan ? 'Papaz!' : 'Kurtuldu') : p.tiles ? p.tiles + ' kart' : 'Kurtuldu') : p.score));
+    d.append(el('span', '', (S.game === 'xox' ? 'XO'[i] + ' · ' : '') + p.name + (p.on ? '' : p.gel > 0 ? ' (bağlanıyor)' : ' (koptu)')), el('b', '', S.game === 'kizma' ? p.score + '/4' : S.game === 'papaz' ? (s.cikan?.includes(p.id) ? s.cikan.indexOf(p.id) + 1 + '. çıktı' : p.id === s.kalan ? 'Papaz!' : p.tiles + ' kart') : p.score));
     if (!p.on && !(p.gel > 0) && S.host === S.me) d.append(button('Yeni link', 'link', () => send({ t: 'invite', pid: p.id })));
     if (!p.on && p.id === S.turn && !S.pending && S.phase === 'play') {
       if (p.away >= 120000) d.append(button('Sırasını geç', 'link', () => send({ t: 'skip', n: S.n })));
@@ -532,8 +537,8 @@ function popups() {
   if (!k) return $('modal').dataset.k ? closeModal() : undefined;
   if (k === 'over' && S.game === 'papaz') {
     const ben = S.kalan === S.me;
-    modal(el('div', 'kupa' + (ben ? ' kara' : ''), '♛'), el('h2', '', ben ? 'Papaz sende kaldı!' : 'Papaz ' + who(S.kalan) + ' elinde kaldı!'), el('p', '', 'Kim kaç kez papazla kaldı?'),
-      ...[...S.players].sort((a, b) => a.score - b.score).map((p) => { const d = el('div', 'rank ' + COLORS[S.players.indexOf(p)]); d.append(el('span', '', p.name), el('span', '', p.score ? p.score + ' kez' : 'Hiç')); return d; }),
+    modal(el('div', 'kupa' + (ben ? ' kara' : ''), '♛'), el('h2', '', ben ? 'Papaz sende kaldı!' : who(S.kalan) + ' papazla kaldı!'),
+      ...[...S.cikan, S.kalan].map((id, i) => { const d = el('div', 'rank pz-sira ' + COLORS[S.players.findIndex((p) => p.id === id)]); d.append(el('span', '', who(id)), el('small', '', id === S.kalan ? 'Papazla kalan' : SIRA[i] + ' kurtulan')); return d; }),
       button('Bir el daha', 'btn green', () => send({ t: 'again' })), button('Masaya dön', 'link', () => send({ t: 'again', lobby: true })), ...(S.host === S.me ? [button('Masayı kapat', 'link', askClose)] : []));
   } else if (k === 'over') {
     const rank = [...S.players].sort((a, b) => b.score - a.score), top = rank.filter((p) => p.score === rank[0].score);

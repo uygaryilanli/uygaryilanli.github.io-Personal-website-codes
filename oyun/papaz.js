@@ -24,7 +24,7 @@ function yuz(c, tag = 'div') {
 const sirt = (o, tag = 'div') => { const e = el('kart sirt p' + o, tag); if (tag === 'button') e.type = 'button'; e.append(svg(TAC)); return e; };
 
 export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
-  let S = null, queue = [], busy = false, ver = 0, seen = 0, asked = 0, sel = null, atilan = new Set();
+  let S = null, queue = [], busy = false, ver = 0, seen = 0, asked = 0, sel = null, ilk = null, sira = [], atilan = new Set();
   const baslik = el('pz-ad', 'p'), fan = el('pz-fan'), yigin = el('pz-yigin'), say = el('pz-say', 'p');
   root.append(baslik, fan, yigin, say);
   const mi = () => S.players.findIndex((p) => p.id === S.me);
@@ -57,22 +57,24 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
     fan.classList.toggle('acik', cek);
     [...fan.children].forEach((b, i) => { b.disabled = !cek; b.classList.toggle('secili', i === sel); });
     const bana = S.from === S.me;
-    baslik.textContent = S.phase === 'over' ? '' : S.ayik ? 'Aynı olan iki karta dokun, yere at' : g < 0 ? '' : bana ? isim(g) + ' senden kart çekiyor' : isim(g) + ': ' + n + ' kart';
     yigin.replaceChildren(...(S.pile.length ? S.pile.map((c) => yuz(c)) : [el('kart yer'), el('kart yer')]));
     say.textContent = S.piles ? S.piles + ' çift yerde' : '';
-    // elim: aynı kartlar yan yana
-    const el1 = [...S.rack].filter((c) => !atilan.has(c.id)).sort((a, b) => a.r - b.r || a.s - b.s), sat = el1.length > 16 ? 9 : el1.length > 14 ? 8 : 7;
+    // elim: dağıtıldığı sırada durur, yeni kart sona gelir. Çiftleri bulmak oyuncunun işi
+    sira = [...sira.filter((id) => S.rack.some((c) => c.id === id)), ...S.rack.map((c) => c.id).filter((id) => !sira.includes(id))];
+    const el1 = sira.map((id) => S.rack.find((c) => c.id === id)).filter((c) => !atilan.has(c.id)), sat = el1.length > 16 ? 9 : el1.length > 14 ? 8 : 7;
     hand.style.setProperty('--k', sat);
+    const cift = S.ayik ? el1.filter((c) => es(c)).length : 0, sec = S.phase === 'play' && (S.ayik ? cift > 0 : mine() && !!S.es);
+    if (!sec || !el1.some((c) => c.id === ilk)) ilk = null;
     hand.replaceChildren(...el1.map((c) => {
-      const b = yuz(c, 'button'), hadi = S.phase === 'play' && (S.ayik ? !!es(c) : mine() && !!S.es?.includes(c.id));
-      b._c = c; b.disabled = !hadi; b.classList.toggle('hadi', hadi);
+      const b = yuz(c, 'button');
+      b._c = c; b.disabled = !sec; b.classList.toggle('secili', c.id === ilk); b.setAttribute('aria-pressed', c.id === ilk);
       return b;
     }));
     if (!el1.length) hand.append(el('pz-bos', 'p', S.phase === 'play' ? 'Kartın bitti, kurtuldun!' : ''));
-    const cift = S.ayik ? el1.filter((c) => es(c)).length : 0;
+    baslik.textContent = S.phase === 'over' ? '' : S.ayik ? (cift ? 'Çiftlerini bul: aynı iki kartı seç' : 'Çiftin kalmadı') : g < 0 ? '' : bana ? isim(g) + ' senden kart çekiyor' : isim(g) + ': ' + n + ' kart';
     act.hidden = S.phase !== 'play';
-    act.disabled = S.ayik ? !cift : !mine() || (!S.es && sel == null);
-    act.textContent = S.ayik ? (cift ? 'Hepsini at' : 'Diğerleri bekleniyor') : !mine() ? (S.turn === S.me ? 'Bekle…' : 'Sıranı bekle') : S.es ? 'Çifti at' : sel == null ? 'Bir kart seç' : 'Bu kartı çek';
+    act.disabled = S.ayik || !mine() || !!S.es || sel == null;
+    act.textContent = sec ? (ilk == null ? 'Çiftin ilk kartını seç' : 'Şimdi eşini seç') : S.ayik ? 'Diğerleri bekleniyor' : !S.rack.length ? 'Oyunu izliyorsun' : !mine() ? (S.turn === S.me ? 'Bekle…' : 'Sıranı bekle') : sel == null ? 'Bir kart seç' : 'Bu kartı çek';
   }
   // Uçan kart: bir kopya iki yer arasında kayar, arkada asıl ekran bekler
   async function uc(kart, a, b, { don, ms = 430 } = {}) {
@@ -119,7 +121,7 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
   }
   const ask = (o) => { if (!send({ ...o, n: S.n })) return; const t = asked = Date.now(); buzz(8); draw(); setTimeout(() => { if (asked === t) { asked = 0; draw(); } }, 7000); };
   const cek = () => { if (mine() && !S.es && sel != null) ask({ t: 'draw', i: sel }); };
-  act.onclick = () => { if (!S || S.phase !== 'play') return; if (S.ayik) send({ t: 'pair', all: true }); else if (mine() && S.es) ask({ t: 'pair' }); else cek(); };
+  act.onclick = () => { if (!S || S.phase !== 'play') return; cek(); };
   fan.onclick = (e) => { // araya dokunulursa en yakın kart seçilir
     if (!mine() || S.es) return;
     let best = e.target.closest?.('.kart'), d = 1e9;
@@ -131,9 +133,17 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
   hand.onclick = (e) => {
     const c = e.target.closest?.('.kart')?._c;
     if (!c || !S || S.phase !== 'play') return;
-    if (!S.ayik) { if (mine() && S.es?.includes(c.id)) ask({ t: 'pair' }); return; }
-    const d = es(c);
-    if (!d || !send({ t: 'pair', ids: [c.id, d.id] })) return;
+    if (!S.ayik && !(mine() && S.es)) return;
+    if (ilk == null || ilk === c.id) { ilk = ilk == null ? c.id : null; buzz(8); ses('koy'); return draw(); }
+    const d = S.rack.find((x) => x.id === ilk);
+    if (d.r !== c.r) { // eş değil: iki kart sallanır, seçim sıfırlanır
+      ilk = null; draw(); ses('yanlis'); buzz([40, 40, 40]);
+      for (const b of hand.children) if (b._c === c || b._c === d) b.classList.add('olmaz');
+      return;
+    }
+    ilk = null;
+    if (!S.ayik) return ask({ t: 'pair', ids: [d.id, c.id] });
+    if (!send({ t: 'pair', ids: [c.id, d.id] })) return;
     const A = [...hand.children].filter((b) => b._c === c || b._c === d);
     buzz(8); ses('koy'); for (const b of A) uc(yuz(b._c), b, yigin);
     atilan.add(c.id); atilan.add(d.id); draw();
@@ -143,7 +153,7 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
     busy: () => busy,
     show(s, fresh) {
       asked = 0;
-      if (fresh || !S) { ver++; queue = []; busy = false; atilan.clear(); sel = null; seen = s.ev?.k || 0; fan.dataset.k = ''; S = s; draw(); return done(s, null); }
+      if (fresh || !S) { ver++; queue = []; busy = false; atilan.clear(); sel = ilk = null; sira = []; seen = s.ev?.k || 0; fan.dataset.k = ''; S = s; draw(); return done(s, null); }
       if (s.ev?.t === 'at' && s.ayik && s.players[s.ev.o].id === s.me && !s.ev.cards.some((c) => S.rack.some((x) => x.id === c.id && !atilan.has(x.id)))) seen = s.ev.k; // kendi attığım çift zaten uçtu
       queue.push(s); if (!busy) loop();
     },
