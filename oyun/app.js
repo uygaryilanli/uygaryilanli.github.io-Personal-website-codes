@@ -257,7 +257,7 @@ function lobby() {
     const p = S.players[i], li = el('li', p ? COLORS[i] + (satIds.has(p.id) ? '' : ' sit') : 'empty');
     if (p) {
       li.append(el('span', '', p.name), el('small', '', p.id === S.host ? 'Masanın sahibi' : p.on ? 'Hazır' : p.gel > 0 ? 'Bağlanıyor…' : 'Bağlantısı koptu'));
-      if (host && p.id !== S.me) li.append(button('Çıkar', '', () => send({ t: 'kick', pid: p.id })));
+      if (host && p.id !== S.me) li.append(button('Çıkar', '', () => { const g = S.grup; if (send({ t: 'kick', pid: p.id }) && g) toast('Grup linki de kapandı, geri gelemez.'); }));
     }
     if (!p) {
       const inv = S.invites?.[i - S.players.length];
@@ -269,9 +269,16 @@ function lobby() {
   $('seats').replaceChildren(...list);
   satIds = new Set(S.players.map((p) => p.id));
   $('felt-name').textContent = GAME.name; $('felt-n').textContent = S.players.length + ' kişi · ' + S.limit / 6e4 + ' dk süre';
+  $('b-grup').hidden = !host || S.players.length >= 4;
+  $('b-grup').textContent = S.grup ? 'Grup linkini yine paylaş' : 'Gruba davet linki at';
   $('start').hidden = !host; $('start').disabled = S.players.length < 2;
-  $('lobby-wait').textContent = S.players.length < 2 ? (host ? 'Her davet tek kişiliktir ve 24 saat geçerlidir.' : 'Diğerleri bekleniyor.') : host ? 'Herkes geldiyse başla!' : who(S.host) + ' oyunu başlatacak.';
+  $('lobby-wait').textContent = S.players.length < 2 ? (host ? 'Linki gruba at ya da kişileri tek tek davet et.' : 'Diğerleri bekleniyor.') : host ? 'Herkes geldiyse başla!' : who(S.host) + ' oyunu başlatacak.';
 }
+$('b-grup').onclick = () => {
+  const g = store.get('grup');
+  if (S.grup && g?.id === S.grup) return showInvite({ grup: g.id, token: g.token });
+  send({ t: 'invite', grup: true });
+};
 $('start').onclick = () => send({ t: 'start' });
 $('leave').onclick = () => (S.host === S.me ? askClose() : send({ t: 'leave' }));
 $('end').onclick = () => askClose();
@@ -282,12 +289,14 @@ function askClose() {
     button('Masayı kapat', 'btn red', () => { closeModal(); send({ t: 'close' }); }), button('Vazgeç', 'link', () => { closeModal(); popups(); }));
 }
 function showInvite(m) {
+  if (m.grup) store.set('grup', { id: m.grup, token: m.token });
   const url = location.origin + location.pathname + '#d=' + seat.code + '.' + m.token, p = m.pid && who(m.pid);
   const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Davet kopyalandı.'); } catch { toast('Kopyalanamadı.'); } };
-  modal(el('h2', '', p ? p + ' için yeni link' : 'Tek kişilik davet'),
-    el('p', '', p ? 'Bu linki açan cihaz ' + p + ' olarak oyuna döner, eski cihazı çıkar.' : 'Yalnızca bir kişiye gönder. İlk açıp masaya oturan kullanır, sonra link ölür.'),
-    ...(navigator.share ? [button('Gönder', 'btn green', () => navigator.share({ text: 'Oyun masasına davetlisin. Bu link sana özel:', url }).then(closeModal).catch(() => {}))] : []),
-    button('Linki kopyala', navigator.share ? 'link' : 'btn green', copy), button('Kapat', 'link', closeModal));
+  modal(el('h2', '', m.grup ? 'Grup linki' : p ? p + ' için yeni link' : 'Tek kişilik davet'),
+    el('p', '', m.grup ? 'Aile grubuna at. Masa dolana kadar tıklayan girer, şu an ' + (4 - S.players.length) + ' boş yer var. Oyun başlayınca link kapanır.' : p ? 'Bu linki açan cihaz ' + p + ' olarak oyuna döner, eski cihazı çıkar.' : 'Yalnızca bir kişiye gönder. İlk açıp masaya oturan kullanır, sonra link ölür.'),
+    ...(navigator.share ? [button('Gönder', 'btn green', () => navigator.share({ text: m.grup ? 'Oyun masası kuruldu, tıkla gel:' : 'Oyun masasına davetlisin. Bu link sana özel:', url }).then(closeModal).catch(() => {}))] : []),
+    button('Linki kopyala', navigator.share ? 'link' : 'btn green', copy),
+    ...(m.grup ? [button('Linki iptal et', 'link', () => { closeModal(); send({ t: 'uninvite', id: m.grup }); })] : []), button('Kapat', 'link', closeModal));
 }
 
 /* ---------- tahta: yalnızca değişen kareler yenilenir ---------- */
