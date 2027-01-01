@@ -17,6 +17,12 @@ button{cursor:pointer;touch-action:manipulation;background:none}
 .screen{min-height:100%;max-width:440px;margin:auto;padding:max(20px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:center;gap:14px;animation:in .28s ease-out}
 @keyframes in{from{opacity:0;transform:translateY(10px)}}
 .title{font:400 38px/1.1 Lilita;text-align:center;text-shadow:-2px -2px 0 var(--line),2px -2px 0 var(--line),-2px 2px 0 var(--line),2px 2px 0 var(--line),0 -3px 0 var(--line),0 3px 0 var(--line),3px 0 0 var(--line),-3px 0 0 var(--line),0 6px 0 var(--line)}
+.title.small{font-size:30px}
+.dots{display:flex;justify-content:center;gap:10px;height:26px;align-items:end}
+.dots i{width:14px;height:14px;border-radius:50%;background:#ffc928;box-shadow:0 3px 0 #a8720a;animation:dot .9s ease-in-out infinite}
+.dots i:nth-child(2){background:#ff4fa3;box-shadow:0 3px 0 #97205a;animation-delay:.15s}.dots i:nth-child(3){background:#2fd37a;box-shadow:0 3px 0 #0e6138;animation-delay:.3s}
+@keyframes dot{40%{transform:translateY(-10px)}80%{transform:none}}
+#load .link{align-self:center}
 .sub{text-align:center;text-shadow:0 1px 0 #063b5288}
 .hero{position:relative;height:118px;display:flex;justify-content:center;align-items:center;gap:4px}
 .halo{position:absolute;width:280px;height:190px;background:radial-gradient(closest-side,#fff6c0cc,#fff6c000);animation:pulse 3s ease-in-out infinite}
@@ -63,7 +69,7 @@ input{display:block;width:100%;height:52px;margin-top:4px;padding:0 14px;border-
 .seats li.empty{border-style:dashed;background:#1a6fae;font:600 15px Fredoka}
 .seats button{min-height:36px;font:700 15px Fredoka;text-decoration:underline}
 .seats .btn{min-height:44px;padding:4px 14px;font:400 17px Lilita;text-decoration:none}
-.ends{display:flex;justify-content:center;gap:26px}.ends .link{min-height:40px}
+.ends{display:flex;justify-content:center;gap:clamp(6px,2.5vw,22px)}.ends .link{white-space:nowrap;padding-inline:4px}.ends .link{min-height:40px}
 #game{height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:max(6px,env(safe-area-inset-top)) 0 max(4px,env(safe-area-inset-bottom));max-width:700px;margin:auto}
 #players{display:flex;gap:6px;padding:0 6px}
 .pl{flex:1;min-width:0;padding:3px 8px;border-radius:14px;border:3px solid #ffffff55;display:flex;flex-direction:column;align-items:center;justify-content:center}

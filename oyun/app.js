@@ -1,4 +1,5 @@
 import { N, MID, LAYOUT, LETTERS, BLANK, points, evaluate } from './engine.js';
+import { ses, sesAcik, sesDegistir } from './ses.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const SERVER = LOCAL ? location.origin : 'https://oyun-masasi.oyun-masasi.workers.dev';
@@ -34,10 +35,17 @@ let S = null, seat = store.get('seat'), invite = null, ws = null, tries = 0, tim
 let order = [], placed = [], sel = null, swapping = null, sentAt = 0, seenLog = null;
 
 /* ---------- ekranlar ---------- */
+let loadT;
 function show(id) {
-  for (const s of ['lock', 'home', 'games', 'form', 'lobby', 'game']) $(s).hidden = s !== id;
+  clearTimeout(loadT);
+  for (const s of ['load', 'lock', 'home', 'games', 'form', 'lobby', 'game']) $(s).hidden = s !== id;
   document.body.classList.toggle('playing', id === 'game');
   if (id === 'game') keepAwake();
+}
+function loading(title, slow) {
+  show('load');
+  $('load-t').textContent = title; $('load-s').textContent = 'Birazdan hazır.'; $('load-r').hidden = true;
+  loadT = setTimeout(() => { $('load-s').textContent = 'İnternet yavaş görünüyor, denemeye devam ediyorum.'; $('load-r').hidden = !slow; }, 7000);
 }
 let toastT;
 function toast(msg) {
@@ -55,11 +63,21 @@ async function api(path, body) {
   const ses = store.get('ses');
   let r, d = {};
   try {
-    r = await fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(ses ? { Authorization: 'Bearer ' + ses } : {}) }, body: JSON.stringify(body) });
+    r = await fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': ses ? 'application/json' : 'text/plain', ...(ses ? { Authorization: 'Bearer ' + ses } : {}) }, body: JSON.stringify(body) });
     d = await r.json();
   } catch { if (!r) return { status: 0, msg: 'Sunucuya ulaşılamadı. İnternetini kontrol et.' }; }
   return { ...d, status: r.status };
 }
+// Sunucuya giden yolu önceden açar: kişi adını yazarken bağlantı hazırlanır
+let warmAt = 0;
+function warm() {
+  if (LOCAL || Date.now() - warmAt < 8000) return;
+  warmAt = Date.now();
+  const l = el('link'); l.rel = 'preconnect'; l.href = SERVER; l.crossOrigin = 'anonymous';
+  document.head.append(l); setTimeout(() => l.remove(), 9000);
+}
+warm();
+for (const id of ['name', 'pw']) for (const t of ['focus', 'input']) $(id).addEventListener(t, warm);
 const clearUrl = () => history.replaceState(null, '', location.pathname);
 
 /* ---------- giriş ---------- */
@@ -110,16 +128,18 @@ function form() {
 $('go-new').onclick = () => show('games');
 $('games-back').onclick = home;
 $('form-back').onclick = () => show('games');
-$('resume').onclick = () => enter(seat);
+$('resume').onclick = $('load-r').onclick = () => seat && enter(seat);
 $('enter').onsubmit = async (e) => {
   e.preventDefault();
   const name = $('name').value.trim(), used = invite;
   if (!name) { $('form-err').textContent = 'Adını yaz.'; return; }
   store.set('name', name);
   $('form-ok').disabled = true; $('form-err').textContent = '';
+  loading(used ? 'Oyuna bağlanılıyor' : 'Masa kuruluyor');
   const d = used ? await api('/api/join', { code: used.code, invite: used.token, name }) : await api('/api/tables', { name, minutes });
   $('form-ok').disabled = false;
   if (d.status === 401) return lock(d.msg);
+  if (!d.token) show('form');
   if (d.status === 410) { invite = null; clearUrl(); return modal(el('h2', '', 'Davet geçersiz'), el('p', '', d.msg), button('Tamam', 'btn green', () => { closeModal(); home(); })); }
   if (!d.token) { $('form-err').textContent = d.msg || 'Olmadı, tekrar dene.'; return; }
   invite = null; clearUrl();
@@ -130,25 +150,45 @@ $('enter').onsubmit = async (e) => {
 function enter(x) {
   stop();
   seat = x; store.set('seat', x); S = null; placed = []; order = []; seenLog = null; tries = 0;
+  loading('Oyuna bağlanılıyor', true);
   connect();
 }
-function stop() { clearTimeout(timer); const w = ws; ws = null; w?.close(); $('net').hidden = true; }
+function stop() { clearTimeout(timer); ws = null; drop(); $('net').hidden = true; }
 function forget(msg) { stop(); seat = null; S = null; store.set('seat', null); closeModal(); document.title = 'Oyun Masası'; home(); if (msg) toast(msg); }
 
+let turn = 0, socks = [], hedge = []; // socks: bu turda açılan bağlantılar, hedge: yedek deneme zamanlayıcıları
+function drop() { turn++; hedge.forEach(clearTimeout); hedge = []; const old = socks; socks = []; for (const w of old) w.close(); }
 function connect() {
-  clearTimeout(timer);
-  const w = ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/ws', ['oyun', seat.code, seat.token]);
-  $('net').hidden = !!S && tries === 0;
-  w.onmessage = (e) => { if (w === ws) receive(JSON.parse(e.data)); };
-  w.onclose = (e) => {
-    if (w !== ws) return;
-    if (e.code === 4001) return forget('Bu cihaz artık masada değil.');
-    if (e.code === 4003) return forget('Masadan ayrıldın.');
-    if (e.code === 4004) return forget('Masa kapandı.');
-    tries++;
-    $('net').hidden = false;
+  clearTimeout(timer); drop();
+  const t = turn; let won = null;
+  $('net').hidden = !S || tries === 0;
+  const again = () => {
+    drop(); tries++;
+    $('net').hidden = !S;
     timer = setTimeout(connect, Math.min(8000, 400 * 2 ** Math.min(tries, 5)) * (0.7 + Math.random() * 0.6));
   };
+  const open = () => {
+    const w = new WebSocket(SERVER.replace(/^http/, 'ws') + '/ws', ['oyun', seat.code, seat.token]);
+    socks.push(w); ws = won || w;
+    w.onopen = () => {
+      if (t !== turn || won) return w.close();
+      won = ws = w; hedge.forEach(clearTimeout); hedge = [];
+      for (const x of socks) if (x !== w) x.close();
+      socks = [w];
+    };
+    w.onmessage = (e) => { if (t === turn && w === won) receive(JSON.parse(e.data)); };
+    w.onclose = (e) => {
+      if (t !== turn || (won && w !== won)) return;
+      if (e.code === 4001) return forget('Bu cihaz artık masada değil.');
+      if (e.code === 4003) return forget('Masadan ayrıldın.');
+      if (e.code === 4004) return forget('Masa kapandı.');
+      socks = socks.filter((x) => x !== w);
+      if (won || !socks.length) again();
+    };
+  };
+  open();
+  // İlk paket yolda kaybolursa telefon saniyelerce bekler. Yedek bağlantı dener, önce açılan kazanır.
+  hedge = [setTimeout(open, 1200), setTimeout(open, 3500), setTimeout(again, 12000)];
 }
 function send(o) { if (ws?.readyState === 1) { ws.send(JSON.stringify(o)); return true; } toast('Bağlantı bekleniyor…'); return false; }
 document.addEventListener('visibilitychange', () => {
@@ -166,16 +206,22 @@ function receive(m) {
   if (m.t === 'err') {
     sentAt = 0;
     if (m.state) state(m.state);
+    ses('yanlis');
     if (m.bad) askTable(m); else toast(m.msg);
   } else if (m.t === 'state') state(m);
 }
 
 /* ---------- durum ---------- */
+let gelT; // gelmesi beklenen oyuncunun süresi dolunca "koptu" yazar
 function state(s) {
   const old = S;
   if (!old || old.n !== s.n || s.phase !== 'play') sentAt = 0;
   S = s;
+  clearTimeout(gelT);
+  const gel = Math.max(0, ...s.players.map((p) => p.gel || 0));
+  if (gel) gelT = setTimeout(() => { if (S !== s) return; for (const p of s.players) p.gel = 0; s.phase === 'lobby' ? lobby() : players(); }, gel + 200);
   ends = s.left == null ? 0 : Date.now() + s.left;
+  if (old && old.n !== s.n) sounds(old, s);
   tick();
   if (s.phase === 'lobby') { placed = []; seenLog = null; if (old?.phase !== 'lobby') closeModal(); return lobby(); }
   const have = new Set(s.rack.map((t) => t.id));
@@ -191,6 +237,15 @@ function state(s) {
   document.title = s.phase === 'play' && s.turn === s.me ? 'Sıra sende!' : 'Oyun Masası';
   draw(); players(); log(); popups();
 }
+function sounds(old, s) {
+  if (s.phase === 'over') { if (old.phase === 'play') ses('bitti'); return; }
+  if (s.phase !== 'play') return;
+  const x = s.log.at(-1), fresh = old.phase === 'play' && JSON.stringify(x) !== JSON.stringify(old.log.at(-1));
+  if (fresh && x) ses(x.kind === 'play' ? 'kabul' : x.kind === 'reject' ? 'yanlis' : x.kind === 'timeout' ? 'sure' : x.kind === 'swap' ? 'karistir' : 'koy');
+  else if (old.pending && !s.pending) ses('yanlis');
+  const mine = s.turn === s.me && !s.pending && (old.turn !== s.me || old.phase !== 'play');
+  if (mine || (s.pending && !old.pending && s.pending.pid !== s.me)) ses('sira', fresh ? 0.55 : 0);
+}
 const who = (id) => S.players.find((p) => p.id === id)?.name || '?';
 
 let satIds = new Set();
@@ -201,7 +256,7 @@ function lobby() {
   for (let i = 0; i < 4; i++) {
     const p = S.players[i], li = el('li', p ? COLORS[i] + (satIds.has(p.id) ? '' : ' sit') : 'empty');
     if (p) {
-      li.append(el('span', '', p.name), el('small', '', p.id === S.host ? 'Masanın sahibi' : p.on ? 'Hazır' : 'Bağlantısı koptu'));
+      li.append(el('span', '', p.name), el('small', '', p.id === S.host ? 'Masanın sahibi' : p.on ? 'Hazır' : p.gel > 0 ? 'Bağlanıyor…' : 'Bağlantısı koptu'));
       if (host && p.id !== S.me) li.append(button('Çıkar', '', () => send({ t: 'kick', pid: p.id })));
     }
     if (!p) {
@@ -220,6 +275,8 @@ function lobby() {
 $('start').onclick = () => send({ t: 'start' });
 $('leave').onclick = () => (S.host === S.me ? askClose() : send({ t: 'leave' }));
 $('end').onclick = () => askClose();
+const sesYaz = () => { $('b-ses').textContent = sesAcik() ? 'Ses açık' : 'Ses kapalı'; };
+$('b-ses').onclick = () => { sesDegistir(); sesYaz(); }; sesYaz();
 function askClose() {
   modal(el('h2', '', 'Masa kapatılsın mı?'), el('p', '', 'Oyun ve puanlar silinir, tüm davetler geçersiz olur. Geri alınamaz.'),
     button('Masayı kapat', 'btn red', () => { closeModal(); send({ t: 'close' }); }), button('Vazgeç', 'link', () => { closeModal(); popups(); }));
@@ -256,7 +313,7 @@ function tick() {
   c.hidden = !on;
   if (!on) return;
   const s = Math.max(0, Math.ceil((ends - Date.now()) / 1000)), t = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  if (c.textContent !== t) c.textContent = t;
+  if (c.textContent !== t) { c.textContent = t; if (S.turn === S.me && (s === 15 || s === 10 || (s > 0 && s <= 5))) ses('saat'); }
   c.classList.toggle('hurry', s <= 15);
 }
 setInterval(() => { if (!document.hidden) tick(); }, 250);
@@ -299,8 +356,8 @@ function players() {
   let next = Infinity;
   $('players').replaceChildren(...S.players.map((p, i) => {
     const d = el('div', 'pl ' + COLORS[i] + (S.turn === p.id && S.phase === 'play' ? ' turn' : '') + (p.on ? '' : ' off'));
-    d.append(el('span', '', p.name + (p.on ? '' : ' (koptu)')), el('b', '', p.score));
-    if (!p.on && S.host === S.me) d.append(button('Yeni link', 'link', () => send({ t: 'invite', pid: p.id })));
+    d.append(el('span', '', p.name + (p.on ? '' : p.gel > 0 ? ' (bağlanıyor)' : ' (koptu)')), el('b', '', p.score));
+    if (!p.on && !(p.gel > 0) && S.host === S.me) d.append(button('Yeni link', 'link', () => send({ t: 'invite', pid: p.id })));
     if (!p.on && p.id === S.turn && !S.pending && S.phase === 'play') {
       if (p.away >= 120000) d.append(button('Sırasını geç', 'link', () => send({ t: 'skip', n: S.n })));
       else next = Math.min(next, 120000 - p.away);
@@ -360,7 +417,7 @@ function put(id, p) {
   if (S.board[p] || placed.some((t) => t.p === p && t.id !== id)) return;
   const t = S.rack.find((x) => x.id === id), old = placed.find((x) => x.id === id);
   if (!t) return;
-  const go = (l, b) => { placed = placed.filter((x) => x.id !== id); placed.push({ id, p, l, b }); sel = null; buzz(8); draw(); };
+  const go = (l, b) => { placed = placed.filter((x) => x.id !== id); placed.push({ id, p, l, b }); sel = null; buzz(8); ses('koy'); draw(); };
   if (t.l !== BLANK) go(t.l, 0); else if (old) go(old.l, 1); else pickLetter((l) => go(l, 1));
 }
 const take = (id) => { placed = placed.filter((t) => t.id !== id); draw(); };
@@ -373,7 +430,7 @@ $('b-play').onclick = () => {
   if (swapping) { if (send({ t: 'swap', n: S.n, ids: [...swapping] })) swapping = null; return draw(); }
   play();
 };
-$('b-shuffle').onclick = () => { if (placed.length) placed = []; else for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } draw(); };
+$('b-shuffle').onclick = () => { ses('karistir'); if (placed.length) placed = []; else for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } draw(); };
 $('b-swap').onclick = () => { placed = []; sel = null; swapping = swapping ? null : new Set(); draw(); };
 $('b-pass').onclick = () => modal(el('h2', '', 'Pas geçilsin mi?'), el('p', '', 'Herkes üst üste ikişer kez pas geçerse oyun biter.'),
   button('Pas geç', 'btn pink', () => { closeModal(); send({ t: 'pass', n: S.n }); }), button('Vazgeç', 'link', closeModal));
