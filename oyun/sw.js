@@ -1,6 +1,6 @@
 // Sayfa ve kod her açılışta ağdan tazelenir; internet yoksa ya da yavaşsa telefondaki kopya açılır.
 // Böylece masadaki herkes aynı sürümü görür. Yazı tipi ve simgeler doğrudan telefondan gelir.
-const SURUM = 'oyun-1798832703710';
+const SURUM = 'oyun-1798833484159';
 const FILES = ['./', 'style.css', 'app.js', 'engine.js', 'kizma.js', 'ses.js', 'manifest.webmanifest', 'fonts/LilitaOne-Regular.ttf', 'fonts/Fredoka-SemiBold.ttf', 'fonts/Fredoka-Bold.ttf', 'icons/icon-192.png', ...['koy', 'kabul', 'yanlis', 'sira', 'saat', 'sure', 'bitti', 'karistir'].map((x) => `sesler/${x}.mp3`)];
 const ESKI = ['oyun-1', 'oyun-2', 'oyun-3', 'oyun-4']; // kendini tazeleyemeyen ilk sürümler
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SURUM).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

@@ -39,7 +39,7 @@ const GAMES = [
     'Taş çıkarmak için 6 atmak gerekir. 6 atan bir daha atar.',
     'Rakibin üstüne gelirsen onu başlangıca yollarsın. Kendi taşının üstüne gelemezsin.',
     'Eve tam sayıyla girilir. Evde kendi taşının üstünden atlanmaz.',
-    'Oynayabilecek tek taşın varsa kendiliğinden yürür. Birden fazlaysa parlayanlardan birine dokun.',
+    'Zarı atınca parlayan taşlarından birine dokun, gideceği yer görünür. Kırmızıysa rakibi kırarsın. Taşa yeniden ya da Oynat düğmesine basınca yürür.',
     'Her zar ve seçim için 1 dakikan var. Süre dolarsa sıra geçer.',
     'Dört taşını eve ilk sokan kazanır.',
   ] },
@@ -366,7 +366,7 @@ function kizmaState(old) {
 function kizmaDone(s, was) { // zar ve taş hareketi bitince
   if (!S || S.game !== 'kizma') return;
   const my = s.phase === 'play' && s.turn === s.me;
-  $('status').textContent = s.phase === 'over' ? who(s.players.find((p) => p.score === 4)?.id) + ' bitirdi!' : my ? (s.die ? s.die + ' attın, taşını seç!' : was?.turn === s.me && s.ev?.v === 6 ? '6 attın, bir daha at!' : 'Sıra sende, zar at!') : 'Sıra: ' + who(s.turn);
+  $('status').textContent = s.phase === 'over' ? who(s.players.find((p) => p.score === 4)?.id) + ' bitirdi!' : my ? (s.die ? s.die + (new Set(s.opts.map((i) => Math.max(-1, s.pos[s.players.findIndex((p) => p.id === s.me)][i]))).size > 1 ? ' attın, taşını seç!' : ' attın, taşını oynat!') : was?.turn === s.me && s.ev?.v === 6 ? '6 attın, bir daha at!' : 'Sıra sende, zar at!') : 'Sıra: ' + who(s.turn);
   document.title = my ? 'Sıra sende!' : 'Oyun Masası';
   if (my && was && was.turn !== s.me) { ses('sira'); buzz(60); }
   if (s.phase === 'over' && was?.phase === 'play') { ses('bitti'); parti(s); }
