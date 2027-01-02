@@ -6,27 +6,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#0b8f9c">
+<meta name="theme-color" content="#18a5e6">
 <title>Oyun Masası</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="preload" href="fonts/LilitaOne-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="fonts/Rubik-Bold.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="sky" aria-hidden="true"><i>Ğ</i><i>A</i><i>Ş</i><i>K</i><i>Ö</i><i>İ</i></div>
-
-<main id="load" class="screen">
-  <div class="hero" aria-hidden="true"><span class="halo"></span><b class="big t1">O</b><b class="big t2">Y</b><b class="big t3">U</b><b class="big t4">N</b><em class="sp s1"></em><em class="sp s2"></em></div>
+<main id="load" class="screen ana">
   <h1 class="title small" id="load-t" role="status">Oyun açılıyor</h1>
   <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
   <p class="sub" id="load-s">Birazdan hazır.</p>
   <button class="link" id="load-r" hidden>Yeniden dene</button>
 </main>
 
-<main id="lock" class="screen" hidden>
-  <div class="hero" aria-hidden="true"><span class="halo"></span><b class="big t1">O</b><b class="big t2">Y</b><b class="big t3">U</b><b class="big t4">N</b><em class="sp s1"></em><em class="sp s2"></em></div>
+<main id="lock" class="screen ana" hidden>
   <h1 class="title">Oyun Masası</h1>
   <form id="login" class="panel">
     <input id="user" type="text" value="aile" autocomplete="username" hidden>
@@ -37,11 +33,10 @@
   <p class="sub">Davet edildiysen şifre gerekmez, sana gelen linke dokun.</p>
 </main>
 
-<main id="home" class="screen" hidden>
-  <div class="hero" aria-hidden="true"><span class="halo"></span><b class="big t1">O</b><b class="big t2">Y</b><b class="big t3">U</b><b class="big t4">N</b><em class="sp s1"></em><em class="sp s2"></em></div>
+<main id="home" class="screen ana" hidden>
   <h1 class="title">Oyun Masası</h1>
-  <button id="resume" class="btn gold" hidden>Masaya dön</button>
-  <button id="go-new" class="row red"><span class="ic">+</span><span>Masa kur<small>Oyunu seç, arkadaşlarını davet et</small></span></button>
+  <button id="resume" class="btn" hidden>Masaya dön</button>
+  <button id="go-new" class="btn green">Masa kur</button>
   <button id="install" class="link" hidden>Uygulama olarak yükle</button>
   <div class="two"><button id="out" class="link">Çıkış yap</button><button id="out-all" class="link">Her cihazdan çık</button></div>
 </main>
@@ -76,11 +71,12 @@
 </main>
 
 <main id="game" hidden>
-  <header id="players"></header>
+  <header id="ust"><div id="players"></div>
+    <button id="b-ses" class="yuv" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="hop" d="M3.5 9.2h3.6L12 5v14l-4.9-4.2H3.5z"/><path class="dalga" d="M15.3 9a4.2 4.2 0 0 1 0 6"/><path class="dalga" d="M18 6.4a8 8 0 0 1 0 11.2"/><path class="carpi" d="m16 9.5 5 5m0-5-5 5"/></svg></button></header>
   <section id="board-area"><div id="board-wrap"><div id="board" role="grid" aria-label="Oyun tahtası"></div><div id="xo"></div><div id="kb"></div><div id="pz"></div></div></section>
   <section id="side">
-    <div class="bar"><p id="status" role="status"></p><b id="clock" class="clock" hidden></b></div>
-    <div id="xo-over" hidden><button id="xo-again" class="btn green">Bir el daha</button><button id="xo-lobby" class="link">Masaya dön</button></div>
+    <div class="bar"><button id="b-menu" class="yuv" type="button" aria-label="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button><p id="status" role="status"></p><b id="clock" class="clock" hidden></b></div>
+    <div id="xo-over" hidden><button id="xo-again" class="btn green">Bir el daha</button><button id="xo-lobby" class="btn">Masaya dön</button></div>
     <div id="kb-side"><button id="kb-die" type="button"></button><button id="kb-roll" class="btn green">Zar at</button></div>
     <div id="pz-side"><div id="pz-el" aria-label="Kartların"></div><button id="pz-at" class="btn green"></button></div>
     <div id="rack" aria-label="Harflerin"></div>
@@ -91,7 +87,6 @@
       <button id="b-play" class="btn green">Oyna</button>
     </div>
     <ol id="log" class="log"></ol>
-    <div class="ends"><button class="link" id="b-log">Geçmiş</button><button class="link" id="b-ses"></button><button class="link" data-rules>Kurallar</button><button class="link" id="end" hidden>Masayı kapat</button></div>
   </section>
 </main>
 

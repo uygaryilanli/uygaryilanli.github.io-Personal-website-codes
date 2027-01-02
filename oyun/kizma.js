@@ -96,7 +96,7 @@ export function kizma({ root, die, roll, send, ses, buzz, done }) {
   return {
     busy: () => busy,
     show(s, fresh) {
-      asked = 0; sel = null;
+      asked = 0; if (S?.n !== s.n) sel = null; // biri yeniden bağlanınca seçtiğin taş silinmesin
       if (fresh || !key) { ver++; queue = []; busy = false; seen = s.ev?.k || 0; build(s); S = s; face(s.die || s.ev?.v || 6); draw(); return done(s, null); }
       build(s); die.classList.remove('don');
       queue.push(s); if (!busy) loop();

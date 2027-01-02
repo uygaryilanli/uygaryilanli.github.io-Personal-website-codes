@@ -67,6 +67,7 @@ function show(id) {
   clearTimeout(loadT);
   for (const s of ['load', 'lock', 'home', 'games', 'form', 'lobby', 'game']) $(s).hidden = s !== id;
   document.body.classList.toggle('playing', id === 'game');
+  document.body.classList.toggle('masada', id === 'game' || id === 'lobby');
   if (id === 'game') keepAwake();
 }
 function loading(title, slow) {
@@ -135,12 +136,13 @@ $('out-all').onclick = () => modal(el('h2', '', 'Her cihazdan çıkılsın mı?'
 
 const ruleList = (g) => { const u = el('ul'); u.append(...g.rules.map((r) => el('li', '', r))); return u; };
 $('game-list').append(...GAMES.map((g) => {
-  const b = el(g.rules ? 'button' : 'div', 'row ' + g.color + (g.rules ? '' : ' soon')), t = el('span', '', g.name);
-  t.append(el('small', '', g.info)); b.append(el('span', 'ic', g.ic), t);
+  const b = el(g.rules ? 'button' : 'div', 'row ' + (g.rules ? 'k-' + g.id : 'soon')), t = el('span', '', g.name);
+  t.append(el('small', '', g.info)); b.append(t);
   if (g.rules) { b.type = 'button'; b.onclick = () => { pick = g; form(); }; }
   return b;
 }));
-for (const b of document.querySelectorAll('[data-rules]')) b.onclick = () => { const d = el('div', 'rules'); d.append(ruleList(game())); modal(el('h2', '', 'Kurallar'), d, button('Tamam', 'btn green', () => { closeModal(); popups(); })); };
+const kurallar = () => { const d = el('div', 'rules'); d.append(ruleList(game())); modal(el('h2', '', 'Kurallar'), d, button('Tamam', 'btn green', () => { closeModal(); popups(); })); };
+for (const b of document.querySelectorAll('[data-rules]')) b.onclick = kurallar;
 
 function form() {
   $('form-title').textContent = invite ? 'Masaya davetlisin' : pick.name;
@@ -180,15 +182,19 @@ function enter(x) {
   loading('Oyuna bağlanılıyor', true);
   connect();
 }
-function stop() { clearTimeout(timer); ws = null; drop(); $('net').hidden = true; }
+function stop() { clearTimeout(timer); clearTimeout(bekle); bekle = 0; son = null; ws = null; drop(); $('net').hidden = true; }
 function forget(msg) { stop(); seat = null; S = null; store.set('seat', null); closeModal(); document.title = 'Oyun Masası'; home(); if (msg) toast(msg); }
 
-let turn = 0, socks = [], hedge = []; // socks: bu turda açılan bağlantılar, hedge: yedek deneme zamanlayıcıları
-function drop() { turn++; hedge.forEach(clearTimeout); hedge = []; const old = socks; socks = []; for (const w of old) w.close(); }
-function connect() {
-  clearTimeout(timer); drop();
-  const t = turn; let won = null;
-  $('net').hidden = !S || tries === 0;
+// cur: kullanılan bağlantı, socks: şu an açık ya da açılmakta olanlar, hedge: yedek deneme zamanlayıcıları
+let turn = 0, cur = null, socks = [], hedge = [];
+function drop(keep = null) { turn++; hedge.forEach(clearTimeout); hedge = []; const old = socks; socks = keep ? [keep] : []; cur = keep; for (const w of old) if (w !== keep) w.close(); }
+// soft: eski bağlantı kapatılmadan yenisi denenir; hangisi önce ses verirse o kalır
+function connect(soft = false) {
+  clearTimeout(timer); clearTimeout(bekle); bekle = 0;
+  const keep = soft && cur?.readyState === 1 ? cur : null;
+  drop(keep);
+  const t = turn;
+  $('net').hidden = !S || (!keep && tries === 0);
   const again = () => {
     drop(); tries++;
     $('net').hidden = !S;
@@ -196,43 +202,80 @@ function connect() {
   };
   const open = () => {
     const w = new WebSocket(SERVER.replace(/^http/, 'ws') + '/ws', ['oyun', seat.code, seat.token]);
-    socks.push(w); ws = won || w;
+    socks.push(w); if (!cur) ws = w;
     w.onopen = () => {
-      if (t !== turn || won) return w.close();
-      won = ws = w; hedge.forEach(clearTimeout); hedge = [];
-      for (const x of socks) if (x !== w) x.close();
-      socks = [w];
+      if (t !== turn || (cur && cur !== keep)) return w.close();
+      hedge.forEach(clearTimeout); hedge = [];
+      const old = socks; socks = [w]; cur = ws = w; ilkMesaj = true;
+      for (const x of old) if (x !== w) x.close();
     };
-    w.onmessage = (e) => { if (t === turn && w === won) receive(JSON.parse(e.data)); };
+    w.onmessage = (e) => {
+      if (w !== cur) return;
+      sonSes = Date.now(); clearTimeout(bekle); bekle = 0;
+      if (socks.length > 1 || hedge.length) { drop(w); $('net').hidden = true; } // eski bağlantı yaşıyormuş, yedeğe gerek yok
+      if (e.data === 'pong') { if (son && son.w === w) son = null; return; } // sırayla gider: pong geldiyse hamle de ulaştı
+      receive(JSON.parse(e.data));
+    };
     w.onclose = (e) => {
-      if (t !== turn || (won && w !== won)) return;
+      if (!socks.includes(w)) return;
+      socks = socks.filter((x) => x !== w);
+      if (cur && w !== cur) return;
       if (e.code === 4001) return forget('Bu cihaz artık masada değil.');
       if (e.code === 4003) return forget('Masadan ayrıldın.');
       if (e.code === 4004) return forget('Masa kapandı.');
-      socks = socks.filter((x) => x !== w);
-      if (won || !socks.length) again();
+      const canli = w === cur; cur = null;
+      if (canli && socks.length) return; // yedek zaten yolda
+      if (canli || !socks.length) again();
     };
   };
   open();
   // İlk paket yolda kaybolursa telefon saniyelerce bekler. Yedek bağlantı dener, önce açılan kazanır.
   hedge = [setTimeout(open, 1200), setTimeout(open, 3500), setTimeout(again, 12000)];
 }
-function send(o) { if (ws?.readyState === 1) { ws.send(JSON.stringify(o)); return true; } toast('Bağlantı bekleniyor…'); return false; }
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+// Nabız: bağlantı "açık" görünüp ölmüş olabilir. Cevap gecikirse yedeği açılır.
+let bekle = 0, sonSes = 0, son = null, ilkMesaj = false, yenidenT = 0;
+function nabiz(ms) {
+  if (cur?.readyState !== 1) return;
+  cur.send('ping');
+  if (!bekle) bekle = setTimeout(() => { bekle = 0; connect(true); }, ms);
+}
+function send(o) {
+  if (cur?.readyState !== 1) { toast('Bağlantı bekleniyor…'); return false; }
+  cur.send(JSON.stringify(o));
+  son = Number.isInteger(o.n) ? { o, w: cur, at: Date.now() } : null;
+  nabiz(1300);
+  return true;
+}
+setInterval(() => { if (!document.hidden && seat && S && Date.now() - sonSes > 9000) nabiz(2500); }, 5000);
+let gizli = 0;
+function dondu() { // uygulamaya geri gelindi
+  const ms = gizli ? Date.now() - gizli : 0; gizli = 0;
   keepAwake();
-  if (ws && ws.readyState > 1) { tries = Math.min(tries, 1); connect(); }
-});
-addEventListener('online', () => { if (ws && ws.readyState !== 1) connect(); });
+  if (!seat || !ws) return;
+  if (cur?.readyState !== 1) { tries = Math.min(tries, 1); connect(); } else { nabiz(700); if (ms > 15000) connect(true); }
+  if (ms > 1500 && S && S.phase !== 'lobby') { if (S.game === 'kizma') kb.show(S, true); else if (S.game === 'papaz') pz.show(S, true); } // yarım kalan hareketi atla, son durumu göster
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) gizli = Date.now(); else dondu(); });
+addEventListener('pageshow', (e) => { if (e.persisted) dondu(); });
+addEventListener('online', () => { if (ws) cur?.readyState === 1 ? connect(true) : connect(); });
 let wake;
 async function keepAwake() { try { if (!$('game').hidden && !document.hidden && (!wake || wake.released)) wake = await navigator.wakeLock?.request('screen'); } catch {} }
 
 function receive(m) {
   tries = 0; $('net').hidden = true;
+  if (ilkMesaj && m.t === 'state') { // yeni bağlantının ilk mesajı: cevapsız kalan hamle ulaşmadıysa bir kez daha gönder
+    ilkMesaj = false;
+    const x = son; son = null;
+    if (x && Date.now() - x.at < 15000) {
+      yenidenT = Date.now();
+      if (x.o.n === m.n && m.phase === 'play') { cur.send(JSON.stringify(x.o)); nabiz(2500); return; }
+    }
+  }
   if (m.t === 'invite') return showInvite(m);
   if (m.t === 'err') {
     sentAt = 0;
     if (m.state) state(m.state);
+    if (!m.bad && Date.now() - yenidenT < 4000) return; // hamle ilk seferde ulaşmış, ikincisi reddedildi
     ses('yanlis');
     if (m.bad) askTable(m); else toast(m.msg);
   } else if (m.t === 'state') state(m);
@@ -250,8 +293,8 @@ function state(s) {
   ends = s.left == null ? 0 : Date.now() + s.left;
   if (old && old.n !== s.n && s.game !== 'kizma' && s.game !== 'papaz') sounds(old, s);
   tick();
+  document.body.dataset.g = s.game || 'kelime';
   if (s.phase === 'lobby') { placed = []; seenLog = null; kb.stop(); pz.stop(); if (old?.phase !== 'lobby') closeModal(); return lobby(); }
-  document.body.dataset.g = s.game;
   if (s.phase === 'over' && old?.phase === 'play' && s.game !== 'kizma' && s.game !== 'papaz') parti(s);
   $('game').className = s.game === 'kelime' ? '' : 'baska ' + s.game;
   if (s.game === 'xox') return xox(old);
@@ -264,7 +307,6 @@ function state(s) {
   if (s.turn !== s.me || (sel != null && !have.has(sel))) sel = null;
   if (swapping) swapping = new Set([...swapping].filter((id) => have.has(id)));
   if (s.turn !== s.me || s.pending) swapping = null;
-  $('end').hidden = s.host !== s.me;
   if ($('game').hidden) show('game');
   if (old?.phase === 'play' && s.turn === s.me && old.turn !== s.me && s.phase === 'play') { buzz(60); }
   document.title = s.phase === 'play' && s.turn === s.me ? 'Sıra sende!' : 'Oyun Masası';
@@ -316,8 +358,12 @@ $('b-grup').onclick = () => {
 $('b-robot').onclick = () => send({ t: 'robot' });
 $('start').onclick = () => send({ t: 'start' });
 $('leave').onclick = () => (S.host === S.me ? askClose() : send({ t: 'leave' }));
-$('end').onclick = () => askClose();
-const sesYaz = () => { $('b-ses').textContent = sesAcik() ? 'Ses açık' : 'Ses kapalı'; };
+$('b-menu').onclick = () => {
+  const kapat = () => { closeModal(); popups(); };
+  modal(el('h2', '', game().name), button('Kurallar', 'btn', kurallar), ...(S.game === 'kelime' ? [button('Geçmiş hamleler', 'btn', gecmis)] : []),
+    ...(S.host === S.me ? [button('Masayı kapat', 'btn red', askClose)] : []), button('Oyuna dön', 'link', kapat));
+};
+const sesYaz = () => { const a = sesAcik(), b = $('b-ses'); b.classList.toggle('kapali', !a); b.title = a ? 'Sesi kapat' : 'Sesi aç'; b.setAttribute('aria-label', b.title); };
 $('b-ses').onclick = () => { sesDegistir(); sesYaz(); }; sesYaz();
 function askClose() {
   modal(el('h2', '', 'Masa kapatılsın mı?'), el('p', '', 'Oyun ve puanlar silinir, tüm davetler geçersiz olur. Geri alınamaz.'),
@@ -357,7 +403,7 @@ function parti(s) {
   if (!won || document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const d = el('div'); d.id = 'parti'; d.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < 36; i++) {
-    const c = el('i'), r = Math.random, v = { x: r() * 100 + 'vw', dx: r() * 120 - 60 + 'px', t: 1.5 + r() * 1.4 + 's', w: r() * 0.6 + 's', r: r() * 1000 - 500 + 'deg', c: ['#ffc928', '#ff4fa3', '#2fd37a', '#3fa7ff', '#ff8c42', '#fff'][i % 6] };
+    const c = el('i'), r = Math.random, v = { x: r() * 100 + 'vw', dx: r() * 120 - 60 + 'px', t: 1.5 + r() * 1.4 + 's', w: r() * 0.6 + 's', r: r() * 1000 - 500 + 'deg', c: ['#ff5a68', '#4b9bff', '#2fc27a', '#ff9a3d', '#f2b705'][i % 6] };
     for (const k in v) c.style.setProperty('--' + k, v[k]);
     d.append(c);
   }
@@ -367,7 +413,6 @@ function parti(s) {
 /* ---------- Kızma Birader ---------- */
 const kb = kizma({ root: $('kb'), die: $('kb-die'), roll: $('kb-roll'), send, ses, buzz, done: kizmaDone });
 function kizmaState(old) {
-  $('end').hidden = S.host !== S.me;
   const fresh = !old || $('game').hidden || old.phase !== 'play';
   if ($('game').hidden) show('game');
   const x = S.log.at(-1);
@@ -388,7 +433,6 @@ function kizmaDone(s, was) { // zar ve taş hareketi bitince
 /* ---------- Papaz kimde kaldı ---------- */
 const pz = papaz({ root: $('pz'), hand: $('pz-el'), act: $('pz-at'), send, ses, buzz, toast, done: papazDone, chip: (i) => $('players').children[i] });
 function papazState(old) {
-  $('end').hidden = S.host !== S.me;
   const fresh = !old || $('game').hidden || old.phase !== 'play';
   if ($('game').hidden) show('game');
   const x = S.log.at(-1);
@@ -416,11 +460,17 @@ function papazDone(s, was) {
 /* ---------- XOX ---------- */
 let marked = -1; // dokunulan ama sunucunun henüz onaylamadığı kare
 const xo = Array.from({ length: 9 }, (_, p) => { const b = el('button'); b.type = 'button'; b.onclick = () => mark(p); return b; });
+const NS = 'http://www.w3.org/2000/svg';
+function cizim(box, cls, yollar, ciz) {
+  const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', box); s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true');
+  yollar.forEach((d, i) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); if (i) p.setAttribute('class', 'iki'); if (ciz) p.setAttribute('pathLength', 1); s.append(p); });
+  return s;
+}
+const ISARET = [['M18 18L82 82', 'M82 18L18 82'], ['M50 14a36 36 0 1 1-.01 0']];
 $('xo').append(...xo);
 function xox(old) {
   const s = S, x = s.log.at(-1);
   if (!sentAt) marked = -1;
-  $('end').hidden = s.host !== s.me;
   if ($('game').hidden) show('game');
   const my = s.phase === 'play' && s.turn === s.me;
   if (my && old?.phase === 'play' && old.turn !== s.me) buzz(60);
@@ -435,7 +485,7 @@ function xoDraw() {
     const cls = t ? 'on p' + t.o + (s.win?.includes(p) ? ' win' : over ? ' dim' : '') + (s.board[p] ? '' : ' wait') : my ? 'go' : '';
     if (c.className !== cls) c.className = cls;
     const txt = t ? 'XO'[t.o] : '';
-    if (c.textContent !== txt) c.textContent = txt;
+    if (c._t !== txt) { c._t = txt; c.replaceChildren(...(t ? [cizim('0 0 100 100', 'p' + t.o, ISARET[t.o], true)] : [])); }
     c.setAttribute('aria-label', `${Math.floor(p / 3) + 1}. satır ${p % 3 + 1}. kare, ${txt || 'boş'}`);
   });
   const w = s.win && s.players[s.board[s.win[0]].o];
@@ -458,6 +508,7 @@ function tick() {
   const c = $('clock'), on = !!S && S.phase === 'play' && ends > 0;
   c.hidden = !on;
   if (!on) return;
+  const bar = document.querySelector('.sure'); if (bar && S.limit) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, (ends - Date.now()) / S.limit)).toFixed(3)})`;
   const s = Math.max(0, Math.ceil((ends - Date.now()) / 1000)), t = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   if (c.textContent !== t) { c.textContent = t; if (S.turn === S.me && (s === 15 || s === 10 || (s > 0 && s <= 5))) ses('saat'); }
   c.classList.toggle('hurry', s <= 15);
@@ -503,6 +554,7 @@ function players(s = S) {
   $('players').replaceChildren(...s.players.map((p, i) => {
     const d = el('div', 'pl ' + COLORS[i] + (s.turn === p.id && s.phase === 'play' ? ' turn' : '') + (p.on ? '' : ' off'));
     d.append(el('span', '', (S.game === 'xox' ? 'XO'[i] + ' · ' : '') + p.name + (p.on ? '' : p.gel > 0 ? ' (bağlanıyor)' : ' (koptu)')), el('b', '', S.game === 'kizma' ? p.score + '/4' : S.game === 'papaz' ? (s.cikan?.includes(p.id) ? s.cikan.indexOf(p.id) + 1 + '. çıktı' : p.id === s.kalan ? 'Papaz!' : p.tiles + ' kart') : p.score));
+    if (s.turn === p.id && s.phase === 'play') d.append(el('i', 'sure'));
     if (!p.on && !(p.gel > 0) && S.host === S.me) d.append(button('Yeni link', 'link', () => send({ t: 'invite', pid: p.id })));
     if (!p.on && p.id === S.turn && !S.pending && S.phase === 'play') {
       if (p.away >= 120000) d.append(button('Sırasını geç', 'link', () => send({ t: 'skip', n: S.n })));
@@ -510,20 +562,25 @@ function players(s = S) {
     }
     return d;
   }));
+  tick();
   if (next < Infinity) { const s = S; awayT = setTimeout(() => { if (S !== s) return; for (const p of S.players) if (!p.on) p.away += next + 500; players(); }, next + 500); }
 }
+function satir(x) {
+  const n = who(x.pid), li = el('li', '', x.kind === 'play' ? `${n}: ${x.words.join(', ')} +${x.score}${x.bingo ? ' (7 harf!)' : ''}` : n + { swap: ` ${x.k} harf değiştirdi`, pass: ' pas geçti', timeout: ' süresini doldurdu, pas geçildi', skip: ' yoktu, sırası geçildi', reject: `: ${(x.words || []).join(', ')} kabul edilmedi` }[x.kind]);
+  if (x.m) li.append(el('small', '', x.words[0] + ': ' + x.m.replace(/^[►▶\s]+/, '')));
+  return li;
+}
+function gecmis() {
+  const o = el('ol', 'log');
+  o.append(...(S.log.length ? S.log.slice().reverse().map(satir) : [el('li', '', 'Henüz hamle yok.')]));
+  modal(el('h2', '', 'Geçmiş'), o, button('Tamam', 'btn green', () => { closeModal(); popups(); }));
+}
 function log() {
-  const line = (x) => {
-    const n = who(x.pid), li = el('li', '', x.kind === 'play' ? `${n}: ${x.words.join(', ')} +${x.score}${x.bingo ? ' (7 harf!)' : ''}` : n + { swap: ` ${x.k} harf değiştirdi`, pass: ' pas geçti', timeout: ' süresini doldurdu, pas geçildi', skip: ' yoktu, sırası geçildi', reject: `: ${(x.words || []).join(', ')} kabul edilmedi` }[x.kind]);
-    if (x.m) li.append(el('small', '', x.words[0] + ': ' + x.m));
-    return li;
-  };
+  const line = satir;
   const key = JSON.stringify(S.log.at(-1)) + S.log.length;
   if (key === seenLog) return;
   const fresh = seenLog !== null; seenLog = key;
-  const lines = () => S.log.slice().reverse().map(line);
-  $('log').replaceChildren(...lines());
-  $('b-log').onclick = () => { const o = el('ol', 'log'); o.append(...(S.log.length ? lines() : [el('li', '', 'Henüz hamle yok.')])); modal(el('h2', '', 'Geçmiş'), o, button('Tamam', 'btn green', () => { closeModal(); popups(); })); };
+  $('log').replaceChildren(...S.log.slice().reverse().map(line));
   const x = S.log.at(-1);
   if (fresh && x?.kind === 'timeout' && x.pid === S.me) toast('Süren doldu, pas geçildi.');
   else if (fresh && x && x.pid !== S.me) toast(line({ ...x, m: '' }).textContent);
@@ -537,7 +594,7 @@ function popups() {
   if (!k) return $('modal').dataset.k ? closeModal() : undefined;
   if (k === 'over' && S.game === 'papaz') {
     const ben = S.kalan === S.me;
-    modal(el('div', 'kupa' + (ben ? ' kara' : ''), '♛'), el('h2', '', ben ? 'Papaz sende kaldı!' : who(S.kalan) + ' papazla kaldı!'),
+    modal(el('div', 'kupa kral'), el('h2', '', ben ? 'Papaz sende kaldı!' : who(S.kalan) + ' papazla kaldı!'),
       ...[...S.cikan, S.kalan].map((id, i) => { const d = el('div', 'rank pz-sira ' + COLORS[S.players.findIndex((p) => p.id === id)]); d.append(el('span', '', who(id)), el('small', '', id === S.kalan ? 'Papazla kalan' : SIRA[i] + ' kurtulan')); return d; }),
       button('Bir el daha', 'btn green', () => send({ t: 'again' })), button('Masaya dön', 'link', () => send({ t: 'again', lobby: true })), ...(S.host === S.me ? [button('Masayı kapat', 'link', askClose)] : []));
   } else if (k === 'over') {
