@@ -126,6 +126,7 @@ function lock(msg = '') { store.set('ses', null); $('login-err').textContent = m
 function home() {
   if (!store.get('ses')) return lock();
   $('resume').hidden = !seat;
+  acikMasalar();
   show('home');
 }
 $('login').onsubmit = async (e) => {
@@ -166,7 +167,46 @@ function form() {
   $('name').value = store.get('name') || '';
   $('form-err').textContent = ''; $('form-ok').disabled = false;
   $('form-back').hidden = !!invite;
+  kim(false);
   show('form');
+}
+// Kim oynayacak: kendim ya da yalnızca başkaları
+let onlar = false;
+function kim(x) {
+  onlar = x && !invite;
+  $('l-kim').hidden = !!invite; $('l-ad').hidden = onlar; $('l-kim-not').hidden = !onlar;
+  $('kim-ben').setAttribute('aria-checked', String(!onlar)); $('kim-onlar').setAttribute('aria-checked', String(onlar));
+  $('form-err').textContent = '';
+}
+$('kim-ben').onclick = () => kim(false); $('kim-onlar').onclick = () => kim(true);
+
+// Başkaları için açtığım masalar: link ve kapatma anahtarı yalnızca bu cihazda durur
+const acikListe = () => (store.get('acik') || []).filter((x) => Date.now() - x.at < 864e5);
+function acikMasalar() {
+  const l = acikListe(), d = $('acik'); store.set('acik', l.length ? l : null);
+  d.hidden = !l.length;
+  d.replaceChildren(el('h3', '', 'Başkaları için açtığın masalar'), ...l.map((x) => {
+    const r = el('div', 'acik'), t = el('span', '', GAMES.find((g) => g.id === x.game)?.name || 'Masa');
+    t.append(el('small', '', new Date(x.at).toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' }) + ' açıldı'));
+    r.append(t, button('Link', 'btn blue sm', () => linkVer(x)), button('Kapat', 'btn red sm', () => uzaktanKapat(x)));
+    return r;
+  }));
+}
+function linkVer(x) {
+  const url = location.origin + location.pathname + '#d=' + x.code + '.' + x.link, g = GAMES.find((y) => y.id === x.game);
+  modal(el('h2', '', g.name + ' masası'), el('p', '', 'Linki oynayacak kişilere gönder. En fazla ' + g.max + ' kişi girebilir. İlk giren oyunu başlatır, isterse robot ekler. Oyun başlayınca link kapanır.'),
+    ...(navigator.share ? [button('Gönder', 'btn green', () => navigator.share({ text: g.name + ' masası hazır, tıkla gel:', url }).then(closeModal).catch(() => {}))] : []),
+    button('Linki kopyala', navigator.share ? 'link' : 'btn green', async () => { try { await navigator.clipboard.writeText(url); toast('Link kopyalandı.'); } catch { toast('Kopyalanamadı.'); } }),
+    button('Tamam', 'link', closeModal));
+}
+function uzaktanKapat(x) {
+  modal(el('h2', '', 'Masa kapatılsın mı?'), el('p', '', 'İçeride oynayan varsa oyunu biter ve link çalışmaz olur.'),
+    button('Masayı kapat', 'btn red', async () => {
+      closeModal();
+      const d = await api('/api/kapat', { code: x.code, key: x.key });
+      if (d.status !== 200) return toast(d.msg || 'Olmadı, tekrar dene.');
+      store.set('acik', acikListe().filter((y) => y.code !== x.code)); acikMasalar(); toast('Masa kapandı.');
+    }), button('Vazgeç', 'link', closeModal));
 }
 $('go-new').onclick = () => { S = null; show('games'); };
 $('games-back').onclick = home;
@@ -174,17 +214,23 @@ $('form-back').onclick = () => show('games');
 $('resume').onclick = $('load-r').onclick = () => seat && enter(seat);
 $('enter').onsubmit = async (e) => {
   e.preventDefault();
-  const name = $('name').value.trim(), used = invite;
-  if (!name) { $('form-err').textContent = 'Adını yaz.'; return; }
-  store.set('name', name);
+  const name = $('name').value.trim(), used = invite, misafir = onlar && !used;
+  if (!name && !misafir) { $('form-err').textContent = 'Adını yaz.'; return; }
+  if (!misafir) store.set('name', name);
   $('form-ok').disabled = true; $('form-err').textContent = '';
   loading(used ? 'Oyuna bağlanılıyor' : 'Masa kuruluyor');
-  const d = used ? await api('/api/join', { code: used.code, invite: used.token, name }) : await api('/api/tables', { name, minutes, game: pick.id, ...(pick.id === 'okey' ? { bas: ayar.bas, dus: ayar.dus } : {}) });
+  const d = used ? await api('/api/join', { code: used.code, invite: used.token, name }) : await api('/api/tables', { ...(misafir ? { misafir } : { name }), minutes, game: pick.id, ...(pick.id === 'okey' ? { bas: ayar.bas, dus: ayar.dus } : {}) });
   $('form-ok').disabled = false;
   if (d.status === 401) return lock(d.msg);
+  if (misafir && d.link) {
+    const x = { code: d.code, link: d.link, key: d.key, game: pick.id, at: Date.now() };
+    store.set('acik', [x, ...acikListe()].slice(0, 10));
+    home(); return linkVer(x);
+  }
   if (!d.token) show('form');
   if (d.status === 410) { invite = null; clearUrl(); return modal(el('h2', '', 'Davet geçersiz'), el('p', '', d.msg), button('Tamam', 'btn green', () => { closeModal(); home(); })); }
   if (!d.token) { $('form-err').textContent = d.msg || 'Olmadı, tekrar dene.'; return; }
+  if (d.grup) store.set('grup', { id: d.grup, token: used.token }); // masanın sahibi olursa aynı linki paylaşabilir
   invite = null; clearUrl();
   enter({ code: used ? used.code : d.code, token: d.token });
 };
@@ -342,7 +388,7 @@ const who = (id) => S.players.find((p) => p.id === id)?.name || '?';
 let satIds = new Set();
 function lobby() {
   show('lobby');
-  $('leave').textContent = S.host === S.me ? 'Masayı kapat' : 'Masadan ayrıl';
+  $('leave').textContent = S.host === S.me && !S.misafir ? 'Masayı kapat' : 'Masadan ayrıl';
   const host = S.host === S.me, list = [];
   for (let i = 0; i < game().max; i++) {
     const p = S.players[i], li = el('li', p ? COLORS[i] + (satIds.has(p.id) ? '' : ' sit') : 'empty');
@@ -373,7 +419,7 @@ $('b-grup').onclick = () => {
 };
 $('b-robot').onclick = () => send({ t: 'robot' });
 $('start').onclick = () => send({ t: 'start' });
-$('leave').onclick = () => (S.host === S.me ? askClose() : send({ t: 'leave' }));
+$('leave').onclick = () => (S.host === S.me && !S.misafir ? askClose() : send({ t: 'leave' }));
 $('b-menu').onclick = () => {
   const kapat = () => { closeModal(); popups(); };
   modal(el('h2', '', game().name), button('Kurallar', 'btn', kurallar), ...(S.game === 'kelime' ? [button('Geçmiş hamleler', 'btn', gecmis)] : []),
@@ -474,7 +520,7 @@ function papazDone(s, was) {
 }
 
 /* ---------- Okey ---------- */
-const ok = okey({ root: $('ok'), hand: $('ok-el'), bGos: $('ok-gos'), bBit: $('ok-bit'), bAt: $('ok-at'), send, ses, buzz, toast, store, done: okeyDone, chip: (i) => $('players').children[i], kod: () => seat?.code });
+const ok = okey({ root: $('ok'), hand: $('ok-el'), bGos: $('ok-gos'), bBit: $('ok-bit'), bAt: $('ok-at'), send, ses, buzz, toast, store, done: okeyDone, kod: () => seat?.code });
 function okeyState(old) {
   const fresh = !old || $('game').hidden || old.phase === 'lobby';
   if ($('game').hidden) show('game');

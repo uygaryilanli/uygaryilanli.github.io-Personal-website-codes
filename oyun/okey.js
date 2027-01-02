@@ -10,7 +10,7 @@ export function tasEl(t) {
   return e;
 }
 
-export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done, chip, store, kod }) {
+export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done, store, kod }) {
   let S = null, queue = [], busy = false, ver = 0, seen = 0, asked = 0, sel = null, yer = [], hedef = null, yeni = 0, drag = null, raf = 0;
   const kose = ['sag-alt', 'sag-ust', 'sol-ust', 'sol-alt'].map((c) => { const d = el('ok-kose ' + c); d.append(el('ok-yer'), el('ok-ad', 'small')); root.append(d); return d; });
   const orta = el('ok-orta'), yigin = el('ok-yigin', 'button'), gos = el('ok-gos'), ipucu = el('ok-ipucu', 'p');
@@ -88,16 +88,21 @@ export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done
     const oy = S.phase === 'play';
     bGos.hidden = !S.ilk || S.gd || !oy; bBit.disabled = bAt.disabled = !atabilir() || sel == null; bAt.hidden = bBit.hidden = !oy;
   }
+  // Rakibin eli masanın kenarındadır: sağdaki sağda, karşıdaki üstte, soldaki solda
+  const yon = (i) => ({ getBoundingClientRect() {
+    const r = root.getBoundingClientRect(), n = koseIdx(i);
+    return { x: n === 1 ? r.right : n === 3 ? r.left : r.x + r.width / 2, y: n === 2 ? r.top + 30 : r.y + r.height / 2, width: 0, height: 0 };
+  } });
   async function uc(kart, a, b, ms = 340) {
     if (!a || !b || sakin()) return;
     const A = a.getBoundingClientRect(), B = b.getBoundingClientRect(), w = 38;
     kart.classList.add('ucan'); kart.style.setProperty('--w', w + 'px'); document.body.append(kart);
     const at = (R, s) => `translate(${R.x + R.width / 2 - w / 2}px,${R.y + R.height / 2 - w * 0.7}px) scale(${s})`;
-    try { await kart.animate([{ transform: at(A, 1) }, { transform: at(B, 1) }], { duration: ms, easing: 'cubic-bezier(.3,.6,.4,1)', fill: 'forwards' }).finished; } catch {}
+    try { await kart.animate([{ transform: at(A, 1), opacity: A.width ? 1 : 0 }, { opacity: 1, offset: 0.25 }, { opacity: 1, offset: 0.75 }, { transform: at(B, 1), opacity: B.width ? 1 : 0 }], { duration: ms, easing: 'cubic-bezier(.3,.6,.4,1)', fill: 'forwards' }).finished; } catch {}
     kart.remove();
   }
   async function play(e, s) {
-    const ben = e.o === mi(), kimde = ben ? hand : chip(e.o);
+    const ben = e.o === mi(), kimde = ben ? hand : yon(e.o);
     if (e.t === 'gos') { ses('kabul'); toast((ben ? 'Göstergeyi gösterdin' : S.players[e.o].name + ' göstergeyi gösterdi') + ', diğerlerinden 1 puan düştü.'); return; }
     if (e.t === 'cek') { ses('koy'); return uc(tasEl(e.tas || null), e.tas ? kose[koseIdx((e.o + k() - 1) % k())].firstChild : yigin, ben && hedef != null ? yuva[hedef] : kimde); }
     const src = ben ? yuva[yer.indexOf(e.tas.id)] : kimde;

@@ -37,6 +37,7 @@
   <h1 class="title">Oyun Masası</h1>
   <button id="resume" class="btn" hidden>Masaya dön</button>
   <button id="go-new" class="btn green">Masa kur</button>
+  <div id="acik" class="panel" hidden></div>
   <button id="install" class="link" hidden>Uygulama olarak yükle</button>
   <div class="two"><button id="out" class="link">Çıkış yap</button><button id="out-all" class="link">Her cihazdan çık</button></div>
 </main>
@@ -50,7 +51,10 @@
 <main id="form" class="screen" hidden>
   <h1 class="title" id="form-title"></h1>
   <form id="enter" class="panel" autocomplete="off">
-    <label>Adın<input id="name" maxlength="14" spellcheck="false"></label>
+    <div id="l-kim"><b>Kim oynayacak?</b>
+      <div class="ikili" role="radiogroup" aria-label="Kim oynayacak?"><button type="button" role="radio" id="kim-ben">Ben de varım</button><button type="button" role="radio" id="kim-onlar">Başkaları için</button></div>
+      <small id="l-kim-not">Sen masaya oturmazsın. Linkle ilk giren oyunu yönetir.</small></div>
+    <label id="l-ad">Adın<input id="name" maxlength="14" spellcheck="false"></label>
     <div id="l-time"><b>Oyuncu süresi</b>
       <div class="step"><button type="button" id="t-less" class="btn blue" aria-label="Azalt">−</button><output id="t-val"></output><button type="button" id="t-more" class="btn blue" aria-label="Artır">+</button></div>
       <small id="l-not"></small></div>

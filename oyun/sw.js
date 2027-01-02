@@ -1,6 +1,6 @@
 // Sayfa ve kod her açılışta ağdan tazelenir; internet yoksa ya da yavaşsa telefondaki kopya açılır.
 // Böylece masadaki herkes aynı sürümü görür. Yazı tipi ve simgeler doğrudan telefondan gelir.
-const SURUM = 'oyun-1798852510614';
+const SURUM = 'oyun-1798853413019';
 const FILES = ['./', 'style.css', 'app.js', 'engine.js', 'kizma.js', 'papaz.js', 'okey.js', 'okey-kural.js', 'ses.js', 'manifest.webmanifest', 'fonts/Rubik-Medium.ttf', 'fonts/Rubik-Bold.ttf', ...['logo', 'tac', 'kapak-kelime', 'kapak-xox', 'kapak-kizma', 'kapak-papaz', 'kapak-okey'].map((x) => `doku/${x}.svg`), 'icons/icon-192.png', ...['koy', 'kabul', 'yanlis', 'sira', 'saat', 'sure', 'bitti', 'karistir'].map((x) => `sesler/${x}.mp3`)];
 const ESKI = ['oyun-1', 'oyun-2', 'oyun-3', 'oyun-4']; // kendini tazeleyemeyen ilk sürümler
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SURUM).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

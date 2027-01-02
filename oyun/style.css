@@ -306,6 +306,15 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .masada[data-g=kizma]::before{background:linear-gradient(165deg,#5fdc86,#12a383 55%,#0a6c83)}
 #kb-roll{min-height:62px;font-size:22px}
 .masada[data-g=kizma] .title{text-shadow:0 2px 0 #07495a,0 0 8px #07495a80}
+/* ---------- başkaları için masa ---------- */
+#l-kim b{display:block;font-weight:700}#l-kim small{display:block;color:var(--soluk);margin-top:6px}
+.ikili{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px;padding:4px;border-radius:16px;background:#e6ecf7}
+.ikili button{min-height:46px;padding:6px;border-radius:12px;color:#44536f;font:700 16px/1.2 Rubik}
+.ikili [aria-checked=true]{background:#1f63e0;color:#fff;box-shadow:0 3px 0 #123f99}
+#acik{display:grid;gap:10px;width:100%;text-align:left}#acik[hidden]{display:none}#acik h3{margin:0}
+.acik{display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid #e1e7f2}.acik span{flex:1;min-width:0;font-weight:700}.acik small{display:block;font-weight:500;color:var(--soluk)}
+.acik .btn{flex:none;width:auto;padding-inline:16px}
+
 /* ---------- okey ---------- */
 .tas.ucan{position:fixed} /* uçan taş sayfada yer kaplamasın, yoksa ekran kayar */
 .masada[data-g=okey],.k-okey{--g1:#2c86e8;--g2:#1c3f9e;--gd:#122a70}
