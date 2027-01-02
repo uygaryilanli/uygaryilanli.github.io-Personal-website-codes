@@ -307,6 +307,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 #kb-roll{min-height:62px;font-size:22px}
 .masada[data-g=kizma] .title{text-shadow:0 2px 0 #07495a,0 0 8px #07495a80}
 /* ---------- okey ---------- */
+.tas.ucan{position:fixed} /* uçan taş sayfada yer kaplamasın, yoksa ekran kayar */
 .masada[data-g=okey],.k-okey{--g1:#2c86e8;--g2:#1c3f9e;--gd:#122a70}
 .k-okey::after{background-image:url(doku/kapak-okey.svg)}[data-g=okey] .felt{background-image:url(doku/kapak-okey.svg)}
 #l-puan{display:grid;gap:14px}.l-ayar b{display:block;font-weight:700}.l-ayar small{display:block;color:var(--soluk);margin-top:6px}

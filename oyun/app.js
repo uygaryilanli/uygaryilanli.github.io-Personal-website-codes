@@ -57,7 +57,7 @@ const GAMES = [
   { id: 'okey', name: 'Okey', max: 4, info: '2-4 kişi', rules: [
     'Herkese 14 taş dağıtılır, ilk başlayan 15 taş alır ve çekmeden bir taş atar.',
     'Sırası gelen, yığından ya da solundakinin attığı taştan birini çeker, sonra bir taş atar.',
-    'Taşlarını parmağınla sürükleyip ıstakana kendin dizersin. Taşa, sonra boş yere dokunarak da taşıyabilirsin.',
+    'Taşların renklere göre dizili gelir, sonra parmağınla sürükleyip perlerini kendin dizersin. Taşa, sonra boş yere dokunarak da taşıyabilirsin.',
     'Ortadaki gösterge taşının bir büyüğü okeydir, her taşın yerine geçer. Yıldızlı sahte okey ise okey taşının kendi sayısı yerine kullanılır.',
     'Per, aynı renkten sıralı ya da farklı renkten aynı sayılı en az 3 taştır. 12-13-1 olur, 13-1-2 olmaz.',
     'Bitmek için 14 taşını perlere ya da 7 çifte ayır, aralarında birer boşluk bırak. Son taşını seçip Bitir düğmesine bas ya da göstergenin üstüne sürükle.',

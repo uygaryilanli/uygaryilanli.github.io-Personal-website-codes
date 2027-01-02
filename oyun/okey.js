@@ -1,5 +1,5 @@
-// Okey ekranı. Rakiplerin elleri buraya hiç gelmez. Istakayı oyuncu dizer, oyun hiçbir taşı kendiliğinden yerleştirmez ya da atmaz.
-import { YER, SIRA, RENK, okeyTasi, elKontrol } from './okey-kural.js';
+// Okey ekranı. Rakiplerin elleri buraya hiç gelmez. Taşlar ilk dağıtımda renk renk dizili gelir; sonrasını oyuncu dizer, oyun hiçbir taşın yerini değiştirmez.
+import { YER, SIRA, RENK, okeyTasi, joker, elKontrol } from './okey-kural.js';
 const el = (c, tag = 'div', t) => { const e = document.createElement(tag); e.className = c; if (t != null) e.textContent = t; return e; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sakin = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -38,10 +38,23 @@ export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done
     }
     yer[p] = id;
   }
+  function diz() { // yalnızca ilk dağıtımda: renk renk, küçükten büyüğe; okeyler ve sahte okeyler en sonda
+    const ok = okeyTasi(S.gos), gr = [[], [], [], [], []], y = Array(YER).fill(null);
+    for (const t of [...S.rack].sort((a, b) => (a.r || 99) - (b.r || 99))) gr[t.f || joker(t, ok) ? 4 : t.c].push(t.id);
+    const dolu = gr.filter((g) => g.length), boy = (x) => x.reduce((n, g) => n + g.length + 1, -1);
+    for (let k = 0, en = 99, m = 0; k < 1 << dolu.length; k++) { // renkleri iki sıraya, aralarında boşlukla sığdır
+      const a = dolu.filter((_, i) => !(k >> i & 1)), b = dolu.filter((_, i) => k >> i & 1), f = Math.max(boy(a), boy(b));
+      if (f < en) { en = f; m = k; }
+      if (k === (1 << dolu.length) - 1 && en <= SIRA) for (const s of [0, 1]) { let i = s * SIRA; for (const g of dolu.filter((_, q) => (m >> q & 1) === s)) { for (const id of g) y[i++] = id; i++; } }
+    }
+    if (y.every((id) => id == null)) dolu.flat().forEach((id, i) => { y[i] = id; }); // bir renk çok uzunsa boşluksuz
+    return y;
+  }
   function esitle(ilk) {
     const var_ = new Set(S.rack.map((t) => t.id));
     if (ilk) { const x = store.get('istaka'); yer = x?.m === kod() + ':' + S.el && Array.isArray(x.yer) && x.yer.length === YER && new Set(x.yer.filter((i) => i != null)).size === x.yer.filter((i) => i != null).length ? x.yer : Array(YER).fill(null); }
     yer = yer.map((id) => (var_.has(id) ? id : null));
+    if (ilk && yer.every((id) => id == null)) yer = diz();
     const gelen = S.rack.filter((t) => !yer.includes(t.id));
     if (gelen.length === 1 && !ilk) { yeni = gelen[0].id; koy(yeni, hedef ?? yer.lastIndexOf(null)); }
     else for (const t of gelen) yer[yer.indexOf(null)] = t.id;
