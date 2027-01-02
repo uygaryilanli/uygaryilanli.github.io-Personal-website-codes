@@ -1,6 +1,7 @@
 import { N, MID, LAYOUT, LETTERS, BLANK, points, evaluate } from './engine.js';
 import { kizma } from './kizma.js';
 import { papaz } from './papaz.js';
+import { okey, tasEl } from './okey.js';
 import { ses, sesAcik, sesDegistir } from './ses.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -52,6 +53,18 @@ const GAMES = [
     'Kartı biten kurtulur, kurtulanlar sıraya dizilir. Elinde papaz kalan kaybeder.',
     'Papaz sana gelince yalnızca sen ve onu verdiğin kişi bilirsiniz. Belli etme!',
     'Her hamle için 1 dakikan var. Süre dolarsa oyun senin yerine rastgele kart çeker.',
+  ] },
+  { id: 'okey', name: 'Okey', max: 4, info: '2-4 kişi', rules: [
+    'Herkese 14 taş dağıtılır, ilk başlayan 15 taş alır ve çekmeden bir taş atar.',
+    'Sırası gelen, yığından ya da solundakinin attığı taştan birini çeker, sonra bir taş atar.',
+    'Taşlarını parmağınla sürükleyip ıstakana kendin dizersin. Taşa, sonra boş yere dokunarak da taşıyabilirsin.',
+    'Ortadaki gösterge taşının bir büyüğü okeydir, her taşın yerine geçer. Yıldızlı sahte okey ise okey taşının kendi sayısı yerine kullanılır.',
+    'Per, aynı renkten sıralı ya da farklı renkten aynı sayılı en az 3 taştır. 12-13-1 olur, 13-1-2 olmaz.',
+    'Bitmek için 14 taşını perlere ya da 7 çifte ayır, aralarında birer boşluk bırak. Son taşını seçip Bitir düğmesine bas ya da göstergenin üstüne sürükle.',
+    'Biri bitince diğerlerinden, masa kurulurken seçilen puan düşer. Okey atarak ya da çiftten bitmek iki kat, ikisi birden dört kattır.',
+    'Gösterge taşının eşi sendeyse ilk hamlenden önce Gösterge düğmesine bas: diğerlerinden 1 puan düşer.',
+    'Yığın biterse el berabere sayılır. Birinin puanı sıfırlanınca oyun biter, en çok puanı kalan kazanır.',
+    'Süren dolarsa oyun senin yerine taş çekip onu atar.',
   ] },
   { id: 'emlak', name: 'Emlak oyunu', info: 'Yakında', ic: '₺', color: 'blue' },
 ];
@@ -146,7 +159,8 @@ for (const b of document.querySelectorAll('[data-rules]')) b.onclick = kurallar;
 
 function form() {
   $('form-title').textContent = invite ? 'Masaya davetlisin' : pick.name;
-  $('rules').hidden = !!invite; $('l-time').hidden = !!invite || pick.id !== 'kelime';
+  $('rules').hidden = !!invite; $('l-time').hidden = !!invite || !['kelime', 'okey'].includes(pick.id); $('l-puan').hidden = !!invite || pick.id !== 'okey';
+  $('l-not').textContent = pick.id === 'okey' ? 'Süre dolarsa oyun senin yerine taş çekip atar.' : 'Süre dolarsa o tur pas geçilir.';
   if (!invite) $('rules').replaceChildren(el('h3', '', 'Nasıl oynanır?'), ruleList(pick));
   $('form-ok').textContent = invite ? 'Masaya otur' : 'Masayı kur';
   $('name').value = store.get('name') || '';
@@ -165,7 +179,7 @@ $('enter').onsubmit = async (e) => {
   store.set('name', name);
   $('form-ok').disabled = true; $('form-err').textContent = '';
   loading(used ? 'Oyuna bağlanılıyor' : 'Masa kuruluyor');
-  const d = used ? await api('/api/join', { code: used.code, invite: used.token, name }) : await api('/api/tables', { name, minutes, game: pick.id });
+  const d = used ? await api('/api/join', { code: used.code, invite: used.token, name }) : await api('/api/tables', { name, minutes, game: pick.id, ...(pick.id === 'okey' ? { bas: ayar.bas, dus: ayar.dus } : {}) });
   $('form-ok').disabled = false;
   if (d.status === 401) return lock(d.msg);
   if (!d.token) show('form');
@@ -253,7 +267,7 @@ function dondu() { // uygulamaya geri gelindi
   keepAwake();
   if (!seat || !ws) return;
   if (cur?.readyState !== 1) { tries = Math.min(tries, 1); connect(); } else { nabiz(700); if (ms > 15000) connect(true); }
-  if (ms > 1500 && S && S.phase !== 'lobby') { if (S.game === 'kizma') kb.show(S, true); else if (S.game === 'papaz') pz.show(S, true); } // yarım kalan hareketi atla, son durumu göster
+  if (ms > 1500 && S && S.phase !== 'lobby') { if (S.game === 'kizma') kb.show(S, true); else if (S.game === 'papaz') pz.show(S, true); else if (S.game === 'okey') ok.show(S, true); } // yarım kalan hareketi atla, son durumu göster
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) gizli = Date.now(); else dondu(); });
 addEventListener('pageshow', (e) => { if (e.persisted) dondu(); });
@@ -282,6 +296,7 @@ function receive(m) {
 }
 
 /* ---------- durum ---------- */
+const KENDI = new Set(['kizma', 'papaz', 'okey']); // sesini ve kutlamasını kendisi yöneten oyunlar
 let gelT; // gelmesi beklenen oyuncunun süresi dolunca "koptu" yazar
 function state(s) {
   const old = S;
@@ -291,15 +306,16 @@ function state(s) {
   const gel = Math.max(0, ...s.players.map((p) => p.gel || 0));
   if (gel) gelT = setTimeout(() => { if (S !== s) return; for (const p of s.players) p.gel = 0; s.phase === 'lobby' ? lobby() : players(); }, gel + 200);
   ends = s.left == null ? 0 : Date.now() + s.left;
-  if (old && old.n !== s.n && s.game !== 'kizma' && s.game !== 'papaz') sounds(old, s);
+  if (old && old.n !== s.n && !KENDI.has(s.game)) sounds(old, s);
   tick();
   document.body.dataset.g = s.game || 'kelime';
-  if (s.phase === 'lobby') { placed = []; seenLog = null; kb.stop(); pz.stop(); if (old?.phase !== 'lobby') closeModal(); return lobby(); }
-  if (s.phase === 'over' && old?.phase === 'play' && s.game !== 'kizma' && s.game !== 'papaz') parti(s);
+  if (s.phase === 'lobby') { placed = []; seenLog = null; kb.stop(); pz.stop(); ok.stop(); if (old?.phase !== 'lobby') closeModal(); return lobby(); }
+  if (s.phase === 'over' && old?.phase === 'play' && !KENDI.has(s.game)) parti(s);
   $('game').className = s.game === 'kelime' ? '' : 'baska ' + s.game;
   if (s.game === 'xox') return xox(old);
   if (s.game === 'kizma') return kizmaState(old);
   if (s.game === 'papaz') return papazState(old);
+  if (s.game === 'okey') return okeyState(old);
   const have = new Set(s.rack.map((t) => t.id));
   order = order.filter((id) => have.has(id));
   for (const t of s.rack) if (!order.includes(t.id)) order.push(t.id);
@@ -399,7 +415,7 @@ function draw() {
 // Kazananın ekranına konfeti yağar
 function parti(s) {
   const top = Math.max(...s.players.map((p) => p.score)), me = s.players.find((p) => p.id === s.me);
-  const won = s.game === 'papaz' ? s.kalan !== s.me : s.game === 'xox' ? s.win && s.players[s.board[s.win[0]].o].id === s.me : me.score === top;
+  const won = s.game === 'okey' ? s.players[s.son?.o]?.id === s.me : s.game === 'papaz' ? s.kalan !== s.me : s.game === 'xox' ? s.win && s.players[s.board[s.win[0]].o].id === s.me : me.score === top;
   if (!won || document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const d = el('div'); d.id = 'parti'; d.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < 36; i++) {
@@ -453,6 +469,27 @@ function papazDone(s, was) {
     toast(ben ? SIRA[i] + ' kurtulan sensin!' : SIRA[i] + ' kurtulan: ' + who(yeni[0])); if (ben) ses('bitti');
   }
   if (s.phase === 'over' && was?.phase === 'play') { ses(s.kalan === s.me ? 'yanlis' : 'bitti'); parti(s); }
+  players(s);
+  if (s === S) popups();
+}
+
+/* ---------- Okey ---------- */
+const ok = okey({ root: $('ok'), hand: $('ok-el'), bGos: $('ok-gos'), bBit: $('ok-bit'), bAt: $('ok-at'), send, ses, buzz, toast, store, done: okeyDone, chip: (i) => $('players').children[i], kod: () => seat?.code });
+function okeyState(old) {
+  const fresh = !old || $('game').hidden || old.phase === 'lobby';
+  if ($('game').hidden) show('game');
+  const x = S.log.at(-1);
+  if (old && old.n !== S.n && x?.kind === 'timeout' && JSON.stringify(x) + S.log.length !== JSON.stringify(old.log.at(-1)) + old.log.length) toast(x.pid === S.me ? 'Süren doldu, yerine oynandı.' : who(x.pid) + ' süresini doldurdu.');
+  if (fresh) players(S);
+  ok.show(S, fresh);
+}
+function okeyDone(s, was) {
+  if (!S || S.game !== 'okey') return;
+  const my = s.phase === 'play' && s.turn === s.me;
+  $('status').textContent = s.phase === 'over' ? (s.son.ber ? 'El berabere' : who(s.players[s.son.o].id) + (s.son.gos ? ' kazandı!' : ' bitti!')) : my ? (s.al ? 'Sıra sende, taş at!' : 'Sıra sende, taş çek!') : 'Sıra: ' + who(s.turn);
+  document.title = my ? 'Sıra sende!' : 'Oyun Masası';
+  if (my && was && was.turn !== s.me) { ses('sira'); buzz(60); }
+  if (s.phase === 'over' && was?.phase === 'play') { ses('bitti'); parti(s); }
   players(s);
   if (s === S) popups();
 }
@@ -519,6 +556,13 @@ function setMinutes(d) {
   minutes = Math.min(10, Math.max(1, minutes + d)); store.set('minutes', minutes);
   $('t-val').textContent = minutes + ' dakika'; $('t-less').disabled = minutes === 1; $('t-more').disabled = minutes === 10;
 }
+// Okey kurulumu: başlangıç puanı ve her elde düşülecek puan
+const ayar = { bas: 20, dus: 2, ...store.get('okey') }, AYAR = { bas: [5, 100, 5], dus: [1, 20, 1] };
+function setAyar(a, d) {
+  const [lo, hi, k] = AYAR[a]; ayar[a] = Math.min(hi, Math.max(lo, (Math.round(ayar[a] / k) || 1) * k + d * k)); store.set('okey', ayar);
+  $(a + '-val').textContent = ayar[a] + ' puan'; $(a + '-less').disabled = ayar[a] === lo; $(a + '-more').disabled = ayar[a] === hi;
+}
+for (const a in AYAR) { $(a + '-less').onclick = () => setAyar(a, -1); $(a + '-more').onclick = () => setAyar(a, 1); setAyar(a, 0); }
 $('t-less').onclick = () => setMinutes(-1); $('t-more').onclick = () => setMinutes(1); setMinutes(0);
 
 function rack() {
@@ -588,11 +632,18 @@ function log() {
 
 /* ---------- pencereler ---------- */
 function popups() {
-  if ((S.game === 'kizma' && kb.busy()) || (S.game === 'papaz' && pz.busy())) return;
-  const k = S.game === 'xox' ? '' : S.phase === 'over' ? 'over' : S.pending ? 'vote' + S.n + (S.me in S.pending.votes) : '';
+  if ((S.game === 'kizma' && kb.busy()) || (S.game === 'papaz' && pz.busy()) || (S.game === 'okey' && ok.busy())) return;
+  const k = S.game === 'xox' ? '' : S.game === 'okey' && S.phase === 'over' ? 'okey' + S.el : S.phase === 'over' ? 'over' : S.pending ? 'vote' + S.n + (S.me in S.pending.votes) : '';
   if (($('modal').dataset.k || '') === k) return;
   if (!k) return $('modal').dataset.k ? closeModal() : undefined;
-  if (k === 'over' && S.game === 'papaz') {
+  if (k.startsWith('okey')) {
+    const s = S, x = s.son, rank = [...s.players].sort((a, b) => b.score - a.score), top = rank.filter((p) => p.score === rank[0].score), ben = (p) => p.id === s.me, b = s.players[x.o];
+    const nasil = x.ber ? 'Yığında taş kalmadı, puan düşmedi.' : x.gos ? 'Gösterge puanıyla oyun bitti.' : (x.cift && x.okeyle ? 'Çiftten, hem de okey atarak! ' : x.cift ? 'Çiftten bitti. ' : x.okeyle ? 'Okey atarak bitti! ' : '') + 'Diğerlerinden ' + x.dus + ' puan düştü.';
+    const eli = el('div', 'ok-son'); for (const p of x.g || []) { const d = el('div'); d.append(...p.map(tasEl)); eli.append(d); }
+    modal(el('h2', '', s.bitti ? (top.length > 1 ? 'Berabere kazandınız!' : ben(top[0]) ? 'Oyunu kazandın!' : top[0].name + ' oyunu kazandı!') : x.ber ? 'El berabere' : ben(b) ? 'Bitirdin!' : b.name + ' bitti!'), el('p', '', nasil), ...(x.g ? [eli] : []),
+      ...rank.map((p) => { const d = el('div', 'rank ' + COLORS[s.players.indexOf(p)]); d.append(el('span', '', p.name), el('span', '', p.score + ' puan')); return d; }),
+      button(s.bitti ? 'Yeni oyun' : 'Sonraki el', 'btn green', () => send({ t: 'again' })), button('Masaya dön', 'link', () => send({ t: 'again', lobby: true })), ...(S.host === S.me ? [button('Masayı kapat', 'link', askClose)] : []));
+  } else if (k === 'over' && S.game === 'papaz') {
     const ben = S.kalan === S.me;
     modal(el('div', 'kupa kral'), el('h2', '', ben ? 'Papaz sende kaldı!' : who(S.kalan) + ' papazla kaldı!'),
       ...[...S.cikan, S.kalan].map((id, i) => { const d = el('div', 'rank pz-sira ' + COLORS[S.players.findIndex((p) => p.id === id)]); d.append(el('span', '', who(id)), el('small', '', id === S.kalan ? 'Papazla kalan' : SIRA[i] + ' kurtulan')); return d; }),

@@ -53,7 +53,15 @@
     <label>Adın<input id="name" maxlength="14" spellcheck="false"></label>
     <div id="l-time"><b>Oyuncu süresi</b>
       <div class="step"><button type="button" id="t-less" class="btn blue" aria-label="Azalt">−</button><output id="t-val"></output><button type="button" id="t-more" class="btn blue" aria-label="Artır">+</button></div>
-      <small>Süre dolarsa o tur pas geçilir.</small></div>
+      <small id="l-not"></small></div>
+    <div id="l-puan" hidden>
+    <div class="l-ayar"><b>Başlangıç puanı</b>
+      <div class="step"><button type="button" id="bas-less" class="btn blue" aria-label="Azalt">−</button><output id="bas-val"></output><button type="button" id="bas-more" class="btn blue" aria-label="Artır">+</button></div>
+      <small>Herkes bu puanla başlar, ilk sıfırlanan olunca oyun biter.</small></div>
+    <div class="l-ayar"><b>Her elde düşülecek puan</b>
+      <div class="step"><button type="button" id="dus-less" class="btn blue" aria-label="Azalt">−</button><output id="dus-val"></output><button type="button" id="dus-more" class="btn blue" aria-label="Artır">+</button></div>
+      <small>Biri bitince diğerlerinden düşer. Okeyle ya da çiftten bitince iki katı.</small></div>
+    </div>
     <p id="form-err" class="err" role="alert"></p>
     <button class="btn green" id="form-ok"></button>
   </form>
@@ -73,12 +81,13 @@
 <main id="game" hidden>
   <header id="ust"><div id="players"></div>
     <button id="b-ses" class="yuv" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="hop" d="M3.5 9.2h3.6L12 5v14l-4.9-4.2H3.5z"/><path class="dalga" d="M15.3 9a4.2 4.2 0 0 1 0 6"/><path class="dalga" d="M18 6.4a8 8 0 0 1 0 11.2"/><path class="carpi" d="m16 9.5 5 5m0-5-5 5"/></svg></button></header>
-  <section id="board-area"><div id="board-wrap"><div id="board" role="grid" aria-label="Oyun tahtası"></div><div id="xo"></div><div id="kb"></div><div id="pz"></div></div></section>
+  <section id="board-area"><div id="board-wrap"><div id="board" role="grid" aria-label="Oyun tahtası"></div><div id="xo"></div><div id="kb"></div><div id="pz"></div><div id="ok"></div></div></section>
   <section id="side">
     <div class="bar"><button id="b-menu" class="yuv" type="button" aria-label="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button><p id="status" role="status"></p><b id="clock" class="clock" hidden></b></div>
     <div id="xo-over" hidden><button id="xo-again" class="btn green">Bir el daha</button><button id="xo-lobby" class="btn">Masaya dön</button></div>
     <div id="kb-side"><button id="kb-die" type="button"></button><button id="kb-roll" class="btn green">Zar at</button></div>
     <div id="pz-side"><div id="pz-el" aria-label="Kartların"></div><button id="pz-at" class="btn green"></button></div>
+    <div id="ok-side"><div id="ok-el" aria-label="Istakan"></div><div class="ok-dugme"><button id="ok-gos" class="btn sm">Gösterge</button><button id="ok-bit" class="btn sm">Bitir</button><button id="ok-at" class="btn green">Taşı at</button></div></div>
     <div id="rack" aria-label="Harflerin"></div>
     <div id="actions">
       <button id="b-shuffle" class="btn blue sm">Karıştır</button>

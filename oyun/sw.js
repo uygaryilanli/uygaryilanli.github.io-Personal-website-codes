@@ -1,7 +1,7 @@
 // Sayfa ve kod her açılışta ağdan tazelenir; internet yoksa ya da yavaşsa telefondaki kopya açılır.
 // Böylece masadaki herkes aynı sürümü görür. Yazı tipi ve simgeler doğrudan telefondan gelir.
-const SURUM = 'oyun-1798849471209';
-const FILES = ['./', 'style.css', 'app.js', 'engine.js', 'kizma.js', 'papaz.js', 'ses.js', 'manifest.webmanifest', 'fonts/Rubik-Medium.ttf', 'fonts/Rubik-Bold.ttf', ...['logo', 'tac', 'kapak-kelime', 'kapak-xox', 'kapak-kizma', 'kapak-papaz'].map((x) => `doku/${x}.svg`), 'icons/icon-192.png', ...['koy', 'kabul', 'yanlis', 'sira', 'saat', 'sure', 'bitti', 'karistir'].map((x) => `sesler/${x}.mp3`)];
+const SURUM = 'oyun-1798851684449';
+const FILES = ['./', 'style.css', 'app.js', 'engine.js', 'kizma.js', 'papaz.js', 'okey.js', 'okey-kural.js', 'ses.js', 'manifest.webmanifest', 'fonts/Rubik-Medium.ttf', 'fonts/Rubik-Bold.ttf', ...['logo', 'tac', 'kapak-kelime', 'kapak-xox', 'kapak-kizma', 'kapak-papaz', 'kapak-okey'].map((x) => `doku/${x}.svg`), 'icons/icon-192.png', ...['koy', 'kabul', 'yanlis', 'sira', 'saat', 'sure', 'bitti', 'karistir'].map((x) => `sesler/${x}.mp3`)];
 const ESKI = ['oyun-1', 'oyun-2', 'oyun-3', 'oyun-4']; // kendini tazeleyemeyen ilk sürümler
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SURUM).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
