@@ -104,10 +104,10 @@ export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done
   async function play(e, s) {
     const ben = e.o === mi(), kimde = ben ? hand : yon(e.o);
     if (e.t === 'gos') { ses('kabul'); toast((ben ? 'Göstergeyi gösterdin' : S.players[e.o].name + ' göstergeyi gösterdi') + ', diğerlerinden 1 puan düştü.'); return; }
-    if (e.t === 'cek') { ses('koy'); return uc(tasEl(e.tas || null), e.tas ? kose[koseIdx((e.o + k() - 1) % k())].firstChild : yigin, ben && hedef != null ? yuva[hedef] : kimde); }
+    if (e.t === 'cek') { ses('tas'); return uc(tasEl(e.tas || null), e.tas ? kose[koseIdx((e.o + k() - 1) % k())].firstChild : yigin, ben && hedef != null ? yuva[hedef] : kimde); }
     const src = ben ? yuva[yer.indexOf(e.tas.id)] : kimde;
     if (ben && src && drag?.id !== e.tas.id) src.replaceChildren(), (src._k = '');
-    ses('koy');
+    ses('tas');
     await uc(tasEl(e.tas), e.son || src, e.t === 'bit' ? gos : kose[koseIdx(e.o)].firstChild);
     if (e.t === 'bit') await wait(350);
   }
@@ -180,7 +180,7 @@ export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done
     if (!S || S.phase !== 'play') return;
     const iptal = e.type === 'pointercancel';
     if (d.move && !iptal) {
-      if (d.id != null && bul(d.id)) { if (d.p >= 0) { koy(d.id, d.p); yeni = 0; sel = null; ses('koy'); sakla(); } else if (d.aim === kose[0]) { istaka(); return at(d.id); } else if (d.aim === gos) { istaka(); return bitir(d.id); } }
+      if (d.id != null && bul(d.id)) { if (d.p >= 0) { koy(d.id, d.p); yeni = 0; sel = null; ses('tas'); sakla(); } else if (d.aim === kose[0]) { istaka(); return at(d.id); } else if (d.aim === gos) { istaka(); return bitir(d.id); } }
       else if (d.kaynak && d.p >= 0) return cek(d.kaynak === 's', d.p);
       return draw();
     }
@@ -188,7 +188,7 @@ export function okey({ root, hand, bGos, bBit, bAt, send, ses, buzz, toast, done
     if (d.kaynak) return cek(d.kaynak === 's');
     if (d.sag) return sel != null ? at(sel) : undefined;
     if (d.slot < 0) return;
-    if (d.id != null) sel = sel === d.id ? null : d.id; else if (sel != null) { koy(sel, d.slot); sel = null; yeni = 0; ses('koy'); sakla(); }
+    if (d.id != null) sel = sel === d.id ? null : d.id; else if (sel != null) { koy(sel, d.slot); sel = null; yeni = 0; ses('tas'); sakla(); }
     buzz(8); draw();
   }
   for (const r of [root, hand]) r.addEventListener('pointerdown', down);

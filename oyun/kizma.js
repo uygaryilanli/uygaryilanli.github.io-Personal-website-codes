@@ -58,7 +58,7 @@ export function kizma({ root, die, roll, send, ses, buzz, done }) {
   }
   async function play(e, s, v) {
     if (!e.cont) {
-      ses('karistir'); die.classList.add('don');
+      ses('zar'); die.classList.add('don');
       for (let i = 0; i < 5; i++) { face(1 + Math.floor(Math.random() * 6)); die.classList.add('don'); await wait(110); if (v !== ver) return; }
       face(e.v); await wait(150);
     }
@@ -66,10 +66,10 @@ export function kizma({ root, die, roll, send, ses, buzz, done }) {
     if (e.i == null) return wait(s.die ? 0 : 450);
     const m = men[e.o][e.i], c = s.corner[e.o];
     m.classList.add('git');
-    for (let q = e.from < 0 ? 0 : e.from + 1; q <= e.to; q++) { at(m, place(c, e.i, q)); await wait(STEP); if (v !== ver) return; }
+    for (let q = e.from < 0 ? 0 : e.from + 1; q <= e.to; q++) { at(m, place(c, e.i, q)); ses('piyon'); await wait(STEP); if (v !== ver) return; }
     m.classList.remove('git');
-    ses(e.to >= 40 ? 'kabul' : 'koy');
-    if (e.hit) { at(men[e.hit.o][e.hit.i], place(s.corner[e.hit.o], e.hit.i, -1)); ses('yanlis', 0.08); if (s.players[e.hit.o].id === s.me) buzz([60, 50, 60]); await wait(350); }
+    if (e.to >= 40) ses('kabul');
+    if (e.hit) { at(men[e.hit.o][e.hit.i], place(s.corner[e.hit.o], e.hit.i, -1)); ses('kir'); if (s.players[e.hit.o].id === s.me) buzz([60, 50, 60]); await wait(350); }
   }
   async function loop() {
     busy = true; const v = ver;
@@ -91,7 +91,7 @@ export function kizma({ root, die, roll, send, ses, buzz, done }) {
     if (!best) return;
     const same = S.opts.every((i) => S.pos[list[0]._o][i] < 0); // hepsi aynı yere çıkıyorsa ikinci dokunuş gerekmez
     if (best === aim || best._i === sel || same) return ask({ t: 'move', i: best === aim ? sel : best._i });
-    sel = best._i; buzz(8); ses('koy'); draw();
+    sel = best._i; buzz(8); ses('piyon'); draw();
   };
   return {
     busy: () => busy,

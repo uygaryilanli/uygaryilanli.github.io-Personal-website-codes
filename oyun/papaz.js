@@ -1,16 +1,17 @@
 // Papaz kimde kaldı ekranı. Rakiplerin kartları buraya hiç gelmez; kapalı kartlar yalnızca sayıdan çizilir.
 const el = (c, tag = 'div', t) => { const e = document.createElement(tag); e.className = c; if (t != null) e.textContent = t; return e; };
 const NS = 'http://www.w3.org/2000/svg';
-const SEKIL = [
+export const SEKIL = [
   'M50 6C38 30 10 42 10 64c0 20 24 26 35 11-1 10-5 15-12 19h34c-7-4-11-9-12-19 11 15 35 9 35-11C90 42 62 30 50 6z',
   'M50 92C20 66 8 50 8 32 8 8 40 4 50 28 60 4 92 8 92 32c0 18-12 34-42 60z',
   'M50 4 86 50 50 96 14 50z',
   'M50 6a21 21 0 0 0-18 32 21 21 0 1 0 13 34c-1 11-5 17-12 22h34c-7-5-11-11-12-22a21 21 0 1 0 13-34A21 21 0 0 0 50 6z',
 ];
-const TAC = 'M8 30l22 22L50 14l20 38 22-22-9 50H17zM17 86h66v9H17z';
-const svg = (d) => { const s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path'); s.setAttribute('viewBox', '0 0 100 100'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
-const AD = ['', 'as', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'vale', 'kız', 'papaz'], RENK = ['maça', 'kupa', 'karo', 'sinek'];
-const YAZI = (r) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' })[r] || String(r);
+export const TAC = 'M8 30l22 22L50 14l20 38 22-22-9 50H17zM17 86h66v9H17z';
+export const svg = (d) => { const s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path'); s.setAttribute('viewBox', '0 0 100 100'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
+export const AD = ['', 'as', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'vale', 'kız', 'papaz'];
+export const RENK = ['maça', 'kupa', 'karo', 'sinek'];
+export const YAZI = (r) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' })[r] || String(r);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sakin = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -23,10 +24,13 @@ function yuz(c, tag = 'div') {
 }
 const sirt = (o, tag = 'div') => { const e = el('kart sirt p' + o, tag); if (tag === 'button') e.type = 'button'; e.append(svg(TAC)); return e; };
 
-export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
+export function papaz({ root, hand, act, send, ses, buzz, done, toast }) {
   let S = null, queue = [], busy = false, ver = 0, seen = 0, asked = 0, sel = null, ilk = null, sira = [], atilan = new Set();
-  const baslik = el('pz-ad', 'p'), fan = el('pz-fan'), yigin = el('pz-yigin'), say = el('pz-say', 'p');
-  root.append(baslik, fan, yigin, say);
+  const baslik = el('pz-ad', 'p'), fan = el('pz-fan'), yigin = el('pz-yigin'), say = el('pz-say', 'p'), sira_ = el('pz-orta');
+  const yerler = ['', 'sag', 'ust', 'sol'].map((c) => c && el('pz-kisi ' + c)); // herkes masanın etrafında: kartlar oturduğu yere gider
+  sira_.append(yerler[3], yigin, yerler[1]); root.append(yerler[2], baslik, fan, sira_, say);
+  const konum = (i) => { const k = S.players.length, d = (i - mi() + k) % k; return k === 2 ? 1 : k === 3 && d === 2 ? 3 : d; };
+  const yerOf = (i) => (i === mi() ? hand : yerler[konum(i)]);
   const mi = () => S.players.findIndex((p) => p.id === S.me);
   const mine = () => !!S && S.phase === 'play' && !S.ayik && S.turn === S.me && !busy && !asked;
   const es = (c) => S.rack.find((x) => x.r === c.r && x.id !== c.id && !atilan.has(x.id));
@@ -56,6 +60,13 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
     }
     fan.classList.toggle('acik', cek);
     [...fan.children].forEach((b, i) => { b.disabled = !cek; b.classList.toggle('secili', i === sel); });
+    root.classList.toggle('dort', S.players.length === 4);
+    for (const y of yerler.slice(1)) y.replaceChildren();
+    S.players.forEach((p, i) => {
+      if (i === me) return; const y = yerler[konum(i)];
+      y.className = 'pz-kisi ' + ['', 'sag', 'ust', 'sol'][konum(i)] + ' p' + i + (S.phase === 'play' && !S.ayik && S.turn === p.id ? ' turn' : '');
+      y.append(el('', 'b', p.name), el('', 'small', p.tiles ? p.tiles + ' kart' : 'kurtuldu'));
+    });
     const bana = S.from === S.me;
     yigin.replaceChildren(...(S.pile.length ? S.pile.map((c) => yuz(c)) : [el('kart yer'), el('kart yer')]));
     say.textContent = S.piles ? S.piles + ' çift yerde' : '';
@@ -91,12 +102,12 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
   async function play(e, s, v) {
     const me = mi();
     if (e.t === 'cek') {
-      const g = gosterilen(), src = e.v === me ? [...hand.children].find((b) => b._c?.id === e.card?.id) : g === e.v ? fan.children[e.i] : chip(e.v);
+      const g = gosterilen(), src = e.v === me ? [...hand.children].find((b) => b._c?.id === e.card?.id) : g === e.v ? fan.children[e.i] : yerOf(e.v);
       if (src && e.v === me) { src.classList.add('secili'); await wait(260); if (v !== ver) return; }
-      if (src && src !== chip(e.v)) src.style.visibility = 'hidden';
-      ses('koy');
+      if (src && src !== yerOf(e.v)) src.style.visibility = 'hidden';
+      ses('kart');
       const kart = e.v === me && e.card ? yuz(e.card) : sirt(e.v);
-      await uc(kart, src, e.o === me ? hand : chip(e.o), { don: e.o === me ? e.card : null });
+      await uc(kart, src, yerOf(e.o), { don: e.o === me ? e.card : null });
       if (v !== ver) return;
       if (e.card?.r === 13) {
         if (e.o === me) { ses('yanlis'); buzz([70, 60, 120]); toast('Eyvah, papaz sana geldi!'); } else { ses('kabul'); toast('Papazdan kurtuldun!'); }
@@ -105,8 +116,8 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
     }
     const src = e.o === me ? [...hand.children].filter((b) => e.cards.some((c) => c.id === b._c?.id)) : [];
     for (const b of src) b.style.visibility = 'hidden';
-    ses('kabul');
-    await Promise.all(e.cards.map((c, i) => uc(yuz(c), src[i] || (e.o === me ? hand : chip(e.o)), yigin, { ms: 380 + i * 60 })));
+    ses('kart');
+    await Promise.all(e.cards.map((c, i) => uc(yuz(c), src[i] || yerOf(e.o), yigin, { ms: 380 + i * 60 })));
   }
   async function loop() {
     busy = true; const v = ver;
@@ -145,7 +156,7 @@ export function papaz({ root, hand, act, send, ses, buzz, done, chip, toast }) {
     if (!S.ayik) return ask({ t: 'pair', ids: [d.id, c.id] });
     if (!send({ t: 'pair', ids: [c.id, d.id] })) return;
     const A = [...hand.children].filter((b) => b._c === c || b._c === d);
-    buzz(8); ses('koy'); for (const b of A) uc(yuz(b._c), b, yigin);
+    buzz(8); ses('kart'); for (const b of A) uc(yuz(b._c), b, yigin);
     atilan.add(c.id); atilan.add(d.id); draw();
     setTimeout(() => { if (atilan.delete(c.id) | atilan.delete(d.id)) S && draw(); }, 7000);
   };
